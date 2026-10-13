@@ -1,0 +1,167 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Coffee, X } from "lucide-react";
+export function Brand() {
+  return (
+    <a href="/" className="brand">
+      <span className="brand-mark">
+        <Coffee size={22} />
+      </span>
+      <span>
+        slurpsup<span className="brand-dot">.</span>
+        <small>QUIZ NIGHT STUDIO</small>
+      </span>
+    </a>
+  );
+}
+export function Notice({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="notice" role="status">
+      {children}
+    </div>
+  );
+}
+export function Modal({
+  title,
+  children,
+  onClose,
+}: {
+  title: string;
+  children: React.ReactNode;
+  onClose: () => void;
+}) {
+  const root = useRef<HTMLElement>(null),
+    close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const focusable = () =>
+      Array.from(
+        root.current?.querySelectorAll<HTMLElement>(
+          "button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href]",
+        ) ?? [],
+      );
+    const listener = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close.current();
+      if (e.key === "Tab") {
+        const items = focusable(),
+          first = items[0],
+          last = items.at(-1);
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last?.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
+        }
+      }
+    };
+    document.addEventListener("keydown", listener);
+    const old = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    (
+      root.current?.querySelector<HTMLElement>("input") ?? focusable()[0]
+    )?.focus();
+    return () => {
+      document.removeEventListener("keydown", listener);
+      document.body.style.overflow = old;
+      previous?.focus();
+    };
+  }, []);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <section
+        ref={root}
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="section-heading">
+          <h2>{title}</h2>
+          <button className="icon-button" onClick={onClose} aria-label="Close">
+            <X />
+          </button>
+        </div>
+        {children}
+      </section>
+    </div>
+  );
+}
+export function Countdown({
+  deadline,
+  serverTime,
+  onExpire,
+}: {
+  deadline: string | null;
+  serverTime: string;
+  onExpire?: () => void;
+}) {
+  const [remaining, setRemaining] = useState(0);
+  useEffect(() => {
+    if (!deadline) {
+      setRemaining(0);
+      return;
+    }
+    const offset = new Date(serverTime).getTime() - Date.now();
+    let expired = false;
+    const tick = () => {
+      const n = Math.max(
+        0,
+        Math.ceil((new Date(deadline).getTime() - Date.now() - offset) / 1000),
+      );
+      setRemaining(n);
+      if (n === 0 && !expired) {
+        expired = true;
+        onExpire?.();
+      }
+    };
+    tick();
+    const t = setInterval(tick, 200);
+    return () => clearInterval(t);
+  }, [deadline, serverTime, onExpire]);
+  return (
+    <span className={`countdown ${remaining <= 5 ? "urgent" : ""}`}>
+      {remaining}
+      <small>sec</small>
+    </span>
+  );
+}
+export function Empty({
+  title,
+  body,
+  action,
+}: {
+  title: string;
+  body: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="empty">
+      <Coffee size={36} />
+      <h2>{title}</h2>
+      <p>{body}</p>
+      {action}
+    </div>
+  );
+}
+export function External({
+  href,
+  children,
+}: {
+  href: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="button secondary"
+    >
+      {children}
+      <ArrowUpRight size={16} />
+    </a>
+  );
+}

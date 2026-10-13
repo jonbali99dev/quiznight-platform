@@ -1,0 +1,446 @@
+"use client";
+import { useEffect, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Copy,
+  Download,
+  ExternalLink,
+  Play,
+  Square,
+  Trophy,
+  Users,
+  XCircle,
+} from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
+import { api } from "@/lib/supabase";
+import { useSession } from "@/lib/use-session";
+import { SlideView } from "./slide-view";
+import { Brand, Countdown, Modal, Notice } from "./ui";
+import type { Standing } from "@/lib/model";
+function download(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function csvCell(v: unknown) {
+  const text = String(v);
+  return (
+    '"' +
+    (/^[=+\-@\t\r]/.test(text) ? "'" : "") +
+    text.replaceAll('"', '""') +
+    '"'
+  );
+}
+export function Host({ id }: { id: string }) {
+  const {
+    state,
+    error: connectionError,
+    connected,
+    refresh,
+  } = useSession(id, "host");
+  const [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [origin, setOrigin] = useState(""),
+    [adjust, setAdjust] = useState<Standing | null>(null),
+    [points, setPoints] = useState(0),
+    [reason, setReason] = useState(""),
+    [copied, setCopied] = useState(false);
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
+  async function command(command: string, extra: Record<string, unknown> = {}) {
+    setBusy(true);
+    setError("");
+    try {
+      await api("host_action", { id, command, ...extra });
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function exportResults() {
+    try {
+      const result = await api<{ standings: Standing[] }>("export", { id });
+      download(
+        "slurpsup-results.json",
+        JSON.stringify(result, null, 2),
+        "application/json",
+      );
+      const rows = [
+        ["Rank", "Team / competitor", "Points"],
+        ...result.standings.map((s) => [s.rank, s.name, s.score]),
+      ];
+      download(
+        "slurpsup-standings.csv",
+        rows.map((row) => row.map(csvCell).join(",")).join("\r\n"),
+        "text/csv",
+      );
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  if (!state)
+    return (
+      <main className="loading-page">
+        <Brand />
+        <h1>Opening your quiz night…</h1>
+        {connectionError && (
+          <Notice>
+            {connectionError} <a href="/">Return to the studio to sign in.</a>
+          </Notice>
+        )}
+      </main>
+    );
+  const s = state,
+    slide = s.slide;
+  const interactive = ["question", "preference"].includes(slide.kind),
+    finished = s.status === "finished";
+  const nextIndex =
+    s.roundSlides.length > 1
+      ? Math.max(
+          ...s.roundSlides.map(
+            (q) => s.slides?.findIndex((x) => x.id === q.id) ?? s.index,
+          ),
+        ) + 1
+      : s.index + 1;
+  return (
+    <div className="host-page">
+      <header className="host-header">
+        <Brand />
+        <div>
+          <span className={`connection ${connected ? "online" : ""}`}>
+            {connected ? "Connected" : "Reconnecting"}
+          </span>
+          <a href="/" className="button secondary">
+            <ArrowLeft size={16} />
+            Studio
+          </a>
+          <button
+            className="button secondary"
+            onClick={() => void exportResults()}
+          >
+            <Download size={16} />
+            Results
+          </button>
+          {s.displayToken && (
+            <a
+              className="button primary"
+              href={`/display/${id}?token=${s.displayToken}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Venue screen
+              <ExternalLink size={16} />
+            </a>
+          )}
+        </div>
+      </header>
+      <div className="host-title">
+        <div>
+          <span className="eyebrow">YOU SET THE PACE</span>
+          <h1>{s.title}</h1>
+        </div>
+        <span className="badge">
+          {s.mode === "team" ? "TEAM NIGHT" : "SOLO COMPETITION"} ·{" "}
+          {s.status.toUpperCase()}
+        </span>
+      </div>
+      {(error || connectionError) && (
+        <Notice>{error || connectionError}</Notice>
+      )}
+      <div className="host-layout">
+        <main>
+          <div className="canvas-heading">
+            <span>
+              SLIDE {s.index + 1} / {s.slideCount}
+            </span>
+            <span className="badge">{s.phase.toUpperCase()}</span>
+          </div>
+          <SlideView
+            slide={slide}
+            standings={s.phase === "revealed" ? s.standings : []}
+            revealed={s.phase === "revealed"}
+            results={s.results}
+          />
+          <div className="host-controls">
+            <button
+              className="button secondary"
+              disabled={
+                busy || s.index === 0 || s.phase === "answering" || finished
+              }
+              onClick={() => void command("goto", { index: s.index - 1 })}
+            >
+              <ArrowLeft size={17} />
+              Previous
+            </button>
+            <div>
+              {s.status === "lobby" && (
+                <button
+                  className="button primary"
+                  disabled={busy}
+                  onClick={() => void command("goto", { index: s.index })}
+                >
+                  <Play size={17} />
+                  Start presentation
+                </button>
+              )}
+              {interactive && !finished && (
+                <>
+                  {s.phase === "answering" ? (
+                    <>
+                      <Countdown
+                        deadline={s.deadline}
+                        serverTime={s.serverTime}
+                      />
+                      <button
+                        className="button dark"
+                        disabled={busy}
+                        onClick={() => void command("close")}
+                      >
+                        <Square size={15} />
+                        Close answers
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="button primary"
+                      disabled={busy || Boolean(s.attempt)}
+                      onClick={() => void command("begin")}
+                    >
+                      <Play size={17} />
+                      Start {slide.duration}s window
+                    </button>
+                  )}
+                </>
+              )}
+              {s.phase !== "answering" && !finished && (
+                <button
+                  className="button lime"
+                  disabled={busy || s.phase === "revealed"}
+                  onClick={() => void command("reveal")}
+                >
+                  <Trophy size={17} />
+                  {slide.kind === "leaderboard"
+                    ? "Reveal standings"
+                    : "Reveal results"}
+                </button>
+              )}
+            </div>
+            <button
+              className="button secondary"
+              disabled={
+                busy ||
+                nextIndex >= s.slideCount ||
+                s.phase === "answering" ||
+                finished
+              }
+              onClick={() => void command("goto", { index: nextIndex })}
+            >
+              Next
+              <ArrowRight size={17} />
+            </button>
+          </div>
+          {s.attempt && !finished && (
+            <button
+              className="text-button danger"
+              onClick={() => {
+                if (
+                  confirm(
+                    "Cancel this attempt and remove its points? You can then restart it.",
+                  )
+                )
+                  void command("void");
+              }}
+            >
+              <XCircle size={15} />
+              Cancel this attempt
+            </button>
+          )}
+          <section className="host-notes">
+            <span className="eyebrow">PRIVATE SPEAKER NOTES</span>
+            <p>
+              {s.slides?.[s.index]?.notes ||
+                "No notes for this slide. Take your time, enjoy the room."}
+            </p>
+          </section>
+          <div className="host-slide-strip">
+            {s.slides?.map((item, i) => (
+              <button
+                key={item.id}
+                className={i === s.index ? "active" : ""}
+                disabled={s.phase === "answering" || finished}
+                onClick={() => void command("goto", { index: i })}
+              >
+                <span>{String(i + 1).padStart(2, "0")}</span>
+                {item.title}
+              </button>
+            ))}
+          </div>
+        </main>
+        <aside className="host-panel">
+          <section className="join-card">
+            <span className="eyebrow">GATHER YOUR PEOPLE</span>
+            <h2>Join the night.</h2>
+            <div className="join-code">{s.code}</div>
+            {origin && (
+              <div className="qr">
+                <QRCodeSVG
+                  value={`${origin}/join?code=${s.code}`}
+                  size={150}
+                  marginSize={3}
+                />
+              </div>
+            )}
+            <button
+              className="button secondary wide"
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(`${origin}/join?code=${s.code}`)
+                  .then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                  })
+                  .catch(() => setError("Copy the event code shown above."))
+              }
+            >
+              <Copy size={15} />
+              {copied ? "Link copied" : "Copy join link"}
+            </button>
+            <button
+              className="text-button"
+              disabled={busy || finished}
+              onClick={() =>
+                void command("registration", { open: !s.registrationOpen })
+              }
+            >
+              {s.registrationOpen
+                ? "Close registration"
+                : "Reopen registration"}
+            </button>
+          </section>
+          <section className="live-summary">
+            <div>
+              <Users size={18} />
+              <strong>{s.entryCount}</strong>
+              <span>{s.mode === "team" ? "teams" : "competitors"}</span>
+            </div>
+            <div>
+              <strong>{s.answeredCount}</strong>
+              <span>answered this window</span>
+            </div>
+            {s.roundSlides.length > 1 && (
+              <p>
+                Whole segment · {s.roundSlides.length} questions · fixed points
+              </p>
+            )}
+          </section>
+          <section className="host-standings">
+            <div className="section-heading">
+              <h3>Host standings</h3>
+              <span className="badge">PRIVATE</span>
+            </div>
+            {s.standings.map((row) => (
+              <button
+                className="standing-row"
+                key={row.id}
+                onClick={() => {
+                  setAdjust(row);
+                  setPoints(0);
+                  setReason("");
+                }}
+              >
+                <span>{row.rank}</span>
+                <strong>{row.name}</strong>
+                <b>{row.score.toLocaleString()}</b>
+              </button>
+            ))}
+            {!s.standings.length && (
+              <p className="muted">Your competitors will appear here.</p>
+            )}
+            <p className="small muted">
+              Select a name to record a score adjustment. Audience standings
+              update at the next reveal.
+            </p>
+          </section>
+          <details className="roster">
+            <summary>Player rosters</summary>
+            {s.entries?.map((e) => (
+              <p key={e.id}>
+                <strong>{e.name}</strong>
+                <br />
+                {e.players.join(", ") || "Solo competitor"}
+              </p>
+            ))}
+          </details>
+          <button
+            className="button dark wide"
+            disabled={finished || busy || s.phase === "answering"}
+            onClick={() => {
+              if (confirm("Finish this night and publish final standings?"))
+                void command("finish");
+            }}
+          >
+            {finished ? "Night complete" : "Finish & reveal final scores"}
+          </button>
+        </aside>
+      </div>
+      {adjust && (
+        <Modal title={`Adjust ${adjust.name}`} onClose={() => setAdjust(null)}>
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void (async () => {
+                setBusy(true);
+                try {
+                  await api("adjust", {
+                    id,
+                    entryId: adjust.id,
+                    points,
+                    reason,
+                  });
+                  setAdjust(null);
+                  await refresh();
+                } catch (err) {
+                  setError((err as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              })();
+            }}
+          >
+            <label>
+              Points to add or subtract
+              <input
+                type="number"
+                required
+                min={-100000}
+                max={100000}
+                value={points}
+                onChange={(e) => setPoints(Number(e.target.value))}
+              />
+            </label>
+            <label>
+              Reason
+              <input
+                required
+                maxLength={300}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+            <button className="button primary" disabled={busy}>
+              Record adjustment
+            </button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}
