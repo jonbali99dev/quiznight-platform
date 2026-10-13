@@ -1,27 +1,27 @@
 "use client";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-export const configured = Boolean(
-  process.env.NEXT_PUBLIC_SUPABASE_URL &&
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-);
+import { projectConfig } from "./public-project";
+const connection = projectConfig({
+  url: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  key: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  integrationKey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY,
+  legacyKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+});
+export const configured = connection.configured;
 const clients: Record<string, SupabaseClient> = {};
 export function client(role: "host" | "player" | "display" = "host") {
   if (!configured)
     throw new Error(
       "Connect this app to Supabase to save decks and run live events.",
     );
-  return (clients[role] ??= createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
-    {
-      auth: {
-        storageKey: `slurpsup-${role}`,
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: false,
-      },
+  return (clients[role] ??= createClient(connection.url, connection.key, {
+    auth: {
+      storageKey: `slurpsup-${role}`,
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
     },
-  ));
+  }));
 }
 export async function api<T>(
   action: string,

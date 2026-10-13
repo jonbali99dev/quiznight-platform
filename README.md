@@ -44,14 +44,14 @@ RLS is enabled without permissive policies on private engine tables intentionall
 
 ## Vercel
 
-Import `jonbali99dev/quiznight-platform`, select Next.js, use the default build command, and configure:
+Import `jonbali99dev/quiznight-platform`, select Next.js, and use the default build command. This SlurpsUp installation defaults to the confirmed Supabase project using its publishable browser key, so missing Vercel variables no longer prevent login. To point a deployment at another project, configure both overrides:
 
 ```text
 NEXT_PUBLIC_SUPABASE_URL=https://howitpmhylqhqnuhbiwi.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable key from Supabase>
 ```
 
-No Supabase secret/service-role key is required by this implementation. Never put one in a `NEXT_PUBLIC_` variable. Select the right Supabase project separately for production and previews. The main branch is suitable as the production branch.
+The publishable key in `src/lib/public-project.ts` is deliberately public and protected by database authorization. The integration-provided `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY` and legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY` are also supported. No Supabase secret/service-role key is required by this implementation. Never put one in a `NEXT_PUBLIC_` variable. Select the right Supabase project separately for production and previews. The main branch is suitable as the production branch.
 
 The code and database do not establish that Vercel is deployed: confirm Vercel's project link, variables and successful build in its dashboard. Vercel account tools are not available in the implementation session.
 
