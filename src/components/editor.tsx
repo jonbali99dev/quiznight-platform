@@ -38,7 +38,14 @@ import {
 } from "@/lib/model";
 import { client } from "@/lib/supabase";
 import { SlideView } from "./slide-view";
-import { Notice } from "./ui";
+import { PresentationPreview } from "./presentation-preview";
+import {
+  BackgroundSettings,
+  TextSettings,
+  SlideAppearance,
+} from "./appearance";
+import { countries } from "./country-map";
+import { Modal, Notice } from "./ui";
 const labels: Record<SlideKind, string> = {
   title: "Title",
   content: "Text & image",
@@ -46,6 +53,8 @@ const labels: Record<SlideKind, string> = {
   question: "Quiz question",
   preference: "Favourite vote",
   leaderboard: "Leaderboard",
+  join: "Join the game",
+  map: "Country map quiz",
 };
 function Thumbnail({
   slide,
@@ -112,6 +121,9 @@ export function Editor({
     [status, setStatus] = useState(""),
     [saving, setSaving] = useState(false),
     [dirty, setDirty] = useState(deck.revision === 0);
+  const [preview, setPreview] = useState(false),
+    [deckStyle, setDeckStyle] = useState(false);
+  const [overflow, setOverflow] = useState(false);
   const revision = useRef(deck.revision),
     version = useRef(0),
     savingRef = useRef(false),
@@ -126,6 +138,7 @@ export function Editor({
   );
   function change(next: Deck) {
     version.current++;
+    draftRef.current = next;
     setDraft(next);
     setDirty(true);
     setStatus("Unsaved changes");
@@ -204,7 +217,11 @@ export function Editor({
     change({ ...draft, slides });
     setIndex(slides.findIndex((s) => s.id === selected));
   }
-  async function upload(file: File) {
+  async function upload(
+    file: File,
+    target: "image" | "backgroundImage" | "deck" = "image",
+  ) {
+    const selectedId = draft.slides[index].id;
     try {
       if (!loggedIn) {
         onLogin();
@@ -224,11 +241,49 @@ export function Editor({
         .storage.from("quiz-media")
         .upload(path, file);
       if (error) throw error;
-      patch({ image: `media:${path}` });
+      const fresh = draftRef.current;
+      change(
+        target === "deck"
+          ? {
+              ...fresh,
+              settings: { ...fresh.settings, backgroundImage: `media:${path}` },
+            }
+          : {
+              ...fresh,
+              slides: fresh.slides.map((s) =>
+                s.id === selectedId ? { ...s, [target]: `media:${path}` } : s,
+              ),
+            },
+      );
     } catch (e) {
       setError((e as Error).message);
     }
   }
+  useEffect(() => {
+    const canvas = document.querySelector<HTMLElement>(
+      ".editor-canvas .slide-canvas",
+    );
+    if (!canvas) return;
+    const check = () => {
+      const bounds = canvas.getBoundingClientRect();
+      setOverflow(
+        canvas.scrollHeight > canvas.clientHeight + 2 ||
+          Array.from(
+            canvas.querySelectorAll<HTMLElement>(
+              "h1,.slide-body,.slide-options,.standings,.preference-results,.slide-join",
+            ),
+          ).some(
+            (el) =>
+              el.scrollHeight > el.clientHeight + 2 ||
+              el.getBoundingClientRect().bottom > bounds.bottom - 2,
+          ),
+      );
+    };
+    const observer = new ResizeObserver(check);
+    observer.observe(canvas);
+    check();
+    return () => observer.disconnect();
+  }, [draft, index]);
   const slide = draft.slides[index];
   return (
     <div className="editor">
@@ -255,6 +310,12 @@ export function Editor({
           maxLength={160}
           onChange={(e) => change({ ...draft, title: e.target.value })}
         />
+        <button className="button secondary" onClick={() => setPreview(true)}>
+          Preview
+        </button>
+        <button className="button secondary" onClick={() => setDeckStyle(true)}>
+          Deck style
+        </button>
         <span className="save-status">
           {saving ? "Saving…" : status || "Ready to edit"}
         </span>
@@ -394,8 +455,14 @@ export function Editor({
               </button>
             </div>
           </div>
-          <SlideView slide={slide} />
+          <SlideView slide={slide} settings={draft.settings} />
           {error && <Notice>{error}</Notice>}
+          {overflow && (
+            <Notice>
+              Content extends outside this slide. Reduce the text size, padding
+              or amount of text.
+            </Notice>
+          )}
           <p className="preview-caption">
             Venue preview · Questions also adapt to competitors’ phones.
           </p>
@@ -407,12 +474,29 @@ export function Editor({
           )}
         </main>
         <aside className="slide-settings">
-          <h3>Make it yours.</h3>
+          <h3>Slide settings</h3>
+          <SlideAppearance
+            slide={slide}
+            patch={patch}
+            upload={(f) => void upload(f, "backgroundImage")}
+          />
           <label>
             Slide type
             <select
               value={slide.kind}
-              onChange={(e) => patch({ kind: e.target.value as SlideKind })}
+              onChange={(e) => {
+                const kind = e.target.value as SlideKind;
+                patch(
+                  kind === "map"
+                    ? {
+                        kind,
+                        mapCountries: ["340", "320", "222", "484"],
+                        options: ["A", "B", "C", "D"],
+                        correct: [0],
+                      }
+                    : { kind },
+                );
+              }}
             >
               {kinds.map((k) => (
                 <option value={k} key={k}>
@@ -472,6 +556,14 @@ export function Editor({
               }}
             />
           </label>
+          <label>
+            Image URL
+            <input
+              value={slide.image.startsWith("media:") ? "" : slide.image}
+              placeholder="https://…"
+              onChange={(e) => patch({ image: e.target.value })}
+            />
+          </label>
           {slide.image && (
             <button
               className="text-button"
@@ -480,13 +572,38 @@ export function Editor({
               Remove picture
             </button>
           )}
-          {["question", "preference"].includes(slide.kind) && (
+          {["question", "map", "preference"].includes(slide.kind) && (
             <>
+              {slide.kind === "map" &&
+                slide.options.map((_, i) => (
+                  <label key={i}>
+                    Country {String.fromCharCode(65 + i)}
+                    <select
+                      value={slide.mapCountries?.[i] || ""}
+                      onChange={(e) =>
+                        patch({
+                          mapCountries: slide.options.map((_, n) =>
+                            n === i
+                              ? e.target.value
+                              : slide.mapCountries?.[n] || "",
+                          ),
+                        })
+                      }
+                    >
+                      <option value="">Choose country</option>
+                      {countries.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
               <div className="settings-divider" />
               <h4>Answer options</h4>
               {slide.options.map((option, i) => (
                 <div className="option-editor" key={i}>
-                  {slide.kind === "question" && (
+                  {["question", "map"].includes(slide.kind) && (
                     <button
                       title="Mark correct"
                       className={`correct-toggle ${slide.correct.includes(i) ? "active" : ""}`}
@@ -521,6 +638,9 @@ export function Editor({
                     onClick={() =>
                       patch({
                         options: slide.options.filter((_, n) => n !== i),
+                        mapCountries: slide.mapCountries?.filter(
+                          (_, n) => n !== i,
+                        ),
                         correct: slide.correct
                           .filter((n) => n !== i)
                           .map((n) => (n > i ? n - 1 : n)),
@@ -536,6 +656,10 @@ export function Editor({
                 disabled={slide.options.length >= 12}
                 onClick={() =>
                   patch({
+                    mapCountries:
+                      slide.kind === "map"
+                        ? [...(slide.mapCountries || []), ""]
+                        : slide.mapCountries,
                     options: [
                       ...slide.options,
                       `Option ${slide.options.length + 1}`,
@@ -558,7 +682,7 @@ export function Editor({
               </label>
             </>
           )}
-          {slide.kind === "question" && (
+          {["question", "map"].includes(slide.kind) && (
             <>
               <label>
                 Scoring
@@ -621,6 +745,30 @@ export function Editor({
           </label>
         </aside>
       </div>
+      {preview && (
+        <PresentationPreview
+          deck={draft}
+          initialIndex={index}
+          onClose={() => setPreview(false)}
+        />
+      )}
+      {deckStyle && (
+        <Modal title="Deck style" onClose={() => setDeckStyle(false)}>
+          <BackgroundSettings
+            value={draft.settings || {}}
+            patch={(v) =>
+              change({ ...draft, settings: { ...draft.settings, ...v } })
+            }
+            upload={(f) => void upload(f, "deck")}
+          />
+          <TextSettings
+            value={draft.settings || {}}
+            patch={(v) =>
+              change({ ...draft, settings: { ...draft.settings, ...v } })
+            }
+          />
+        </Modal>
+      )}
       {loginDialog}
     </div>
   );

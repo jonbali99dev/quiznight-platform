@@ -5,15 +5,17 @@ A private presentation editor and online competition app for community quiz nigh
 ## Included in this release
 
 - Reusable private decks with autosave, revision checks, slide duplication, keyboard/pointer reordering and local draft recovery.
-- Six modular slide types: title, text/image, round introduction, multiple-choice quiz, favourite-coffee preference and leaderboard.
-- Private image uploads (JPEG, PNG, WebP and GIF, up to 8 MB), signed URLs, three themes and private speaker notes.
+- Eight modular slide types: title, text/image, round introduction, multiple-choice quiz, country-map quiz, favourite-coffee vote, leaderboard and join screen.
+- Private image uploads (JPEG, PNG, WebP and GIF, up to 8 MB), signed URLs, three base themes and private speaker notes.
+- A fixed 16:9 canvas, fullscreen presentation preview, editable text/colour/font/padding settings, deck-wide backgrounds and individual slide overrides.
+- Left/right/large/fullscreen/background image layouts with contain or crop fit.
 - Teams with player rosters and one answering phone, or named solo competitors. QR/code joining and host-controlled registration.
-- A presenter console, separate venue screen and responsive participant interface.
-- Server-timed 1,000–500 speed scoring; fixed 1,000-point scoring; locked first submission and idempotent retry confirmation.
+- A presenter console, authenticated phone controller, fullscreen venue screen and responsive participant interface.
+- A server-controlled 3-second countdown hides choices before the full answering window opens. Server-timed 1,000–500 speed scoring; fixed 1,000-point scoring; immediate tap submissions, locked first answers and idempotent retries. Participants wait for the host reveal to see their outcome.
 - Multiple accepted answer options, while each competitor submits one choice.
 - Whole consecutive question segments share a timer and use fixed points.
-- Single-choice favourite votes or 100-point allocations, separate from competition scoring.
-- Host-controlled answer/leaderboard reveals, audited adjustments, void/restart, final standings, JSON audit export and CSV standings.
+- Single-choice favourite votes or 100-point allocations, with live totals separate from competition scoring.
+- Host-controlled scored-question/leaderboard reveals, simple slide and ranking animations (respecting reduced motion), audited adjustments, void/restart, final standings, JSON audit export and CSV standings.
 - Private Realtime invalidation notifications plus periodic state refresh, persisted responses and separate host/player/display browser sessions.
 
 ## Run locally
@@ -27,7 +29,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000`. `/join` is the participant entry point; host and venue links are created in the app.
+Open `http://localhost:3000`. `/join` is the participant entry point; host, phone controller and venue links are created in the app. Browser checks use port 3002 to avoid reusing a production server on the development port.
 
 ## Supabase
 
@@ -66,15 +68,15 @@ npm run test:browser
 
 Browser tests use Playwright and an installed Chromium. Set `QUIZ_BROWSER_PATH` if its executable differs from `/usr/bin/chromium`. Run `npx playwright install chromium` if using Playwright's bundled browser, then set the executable path accordingly. Browser tests mock cloud responses to verify actual editor/input/reconnect behaviour; they are not a live cloud end-to-end rehearsal.
 
-`tests/database.sql` exercises the actual deployed RPC, under the authenticated role with isolated identities, and rolls all fixture data back. It covers 50 sequential entries, ownership checks, private keys/notes, first-answer locking, fixed/speed scoring, voiding, allocation validation and leaderboard releases. This is capacity coverage, not a 50-device concurrent network benchmark.
+`tests/database.sql` exercises the actual deployed RPC, under the authenticated role with isolated identities, and rolls all fixture data back. It covers 50 sequential entries, ownership checks, private keys/notes/choices, countdown timing and early-answer rejection, first-answer locking, fixed/speed/map scoring, deck appearance snapshots and media access, voiding, live allocations and leaderboard releases. This is capacity coverage, not a 50-device concurrent network benchmark.
 
 ## Event rehearsal
 
 1. Sign in, create a deck, edit its questions and correct answers, and save.
-2. Host a team or solo event; open the venue link in another window.
+2. Host a team or solo event; open the venue link in another window and press Full screen. Scan the phone-controller QR and sign in on your phone.
 3. Join from at least two actual phones through the QR code.
-4. Start the presentation, open a question, submit answers, close and reveal.
-5. Show a leaderboard slide and explicitly reveal standings.
+4. Start the presentation, press Play, check the 3-second countdown on both devices, tap answers, close and reveal.
+5. Show a leaderboard slide and explicitly reveal standings. Run a favourite-coffee vote and check that totals update live without a reveal.
 6. Test a refresh/disconnect and restore a submitted answer, then finish and export.
 
 ## Current limits
@@ -83,7 +85,8 @@ Browser tests use Playwright and an installed Chromium. Set `QUIZ_BROWSER_PATH` 
 - True pause/resume during an answering window is not included; cancel/void and restart, or pause between questions.
 - Whole-round presentation shows the first question on the venue screen; phones receive all consecutive questions in that segment.
 - A submitted answer survives refresh on the same browser. Clearing browser data or changing devices requires host-assisted recovery, which is not yet implemented.
-- The editor uses fixed editable layouts. Free-position canvases, animation, PPTX/PDF import, written-answer marking, additional interaction types and multiple organisers are future work.
+- The editor uses structured layouts. Long text or excessive options may overflow; the editor flags this so you can reduce text size, padding or content. Free-position canvases, advanced animation, PPTX/PDF import, written-answer marking and multiple organisers are future work.
+- Country maps use small-scale Natural Earth boundaries. Small islands may be missing; labelled answer buttons remain available. See `docs/map-data.md`.
 - The sample coffee deck is editable starting content, not a complete reconstruction of the Melbourne PDF. Original missing maps/graphics and a reviewed answer key are still needed for that reconstruction.
 - The phone/venue live flow still needs an actual deployed rehearsal. A working build and mocked browser tests do not prove venue-network reliability.
 

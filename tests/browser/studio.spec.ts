@@ -100,6 +100,7 @@ test("participant can join and lock a single answer without exposing its score",
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   let answered = false;
+  let revealed = false;
   const slide = { ...deck.slides[2] };
   delete (slide as Partial<typeof slide>).correct;
   const state = (): SessionState => ({
@@ -108,9 +109,9 @@ test("participant can join and lock a single answer without exposing its score",
     code: "ABC123",
     mode: "team",
     status: "live",
-    phase: "answering",
+    phase: revealed ? "revealed" : "answering",
     index: 2,
-    slide,
+    slide: revealed ? { ...slide, correct: [0] } : slide,
     slideCount: 7,
     serverTime: new Date().toISOString(),
     openedAt: new Date(Date.now() - 500).toISOString(),
@@ -130,7 +131,7 @@ test("participant can join and lock a single answer without exposing its score",
             entry_id: "entry",
             name: "The Bean Team",
             answer: 0,
-            points: null as unknown as number,
+            points: revealed ? 990 : (null as unknown as number),
             elapsed_ms: 1,
           },
         ]
@@ -156,20 +157,247 @@ test("participant can join and lock a single answer without exposing its score",
   await page.getByRole("button", { name: "Let’s do this" }).click();
   await expect(page.getByRole("heading", { name: slide.title })).toBeVisible();
   await page.getByRole("button", { name: /Blueberries/ }).click();
-  await page.getByRole("button", { name: "Lock in your answer" }).click();
+
   await expect(
-    page.getByText("Answer received.", { exact: false }),
+    page.getByRole("heading", { name: "Answer received", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: /Blueberries/ }),
-  ).toBeDisabled();
+  await expect(page.getByRole("button", { name: /Blueberries/ })).toHaveCount(
+    0,
+  );
   await page.reload();
   await expect(
-    page.getByText("Answer received.", { exact: false }),
+    page.getByRole("heading", { name: "Answer received", exact: true }),
   ).toBeVisible();
   expect(answered).toBe(true);
+  await expect(page.getByText(/points/)).toHaveCount(0);
+  revealed = true;
+  await expect(
+    page.getByRole("heading", { name: "Correct!", exact: true }),
+  ).toBeVisible({ timeout: 6000 });
+  await expect(page.getByText("990 points", { exact: true })).toBeVisible();
   await page.screenshot({
     path: "test-results/participant.png",
     fullPage: true,
   });
+});
+
+test("preview keeps every slide at 16:9 and hides choices until its countdown finishes", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  const frame = page.locator(".editor-canvas .slide-frame");
+  for (const kind of [
+    "title",
+    "content",
+    "round",
+    "question",
+    "preference",
+    "leaderboard",
+    "join",
+    "map",
+  ]) {
+    await page
+      .getByRole("combobox", { name: "Slide type", exact: true })
+      .selectOption(kind);
+    const bounds = await frame.boundingBox();
+    expect(bounds!.width / bounds!.height).toBeCloseTo(16 / 9, 2);
+  }
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("question");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await expect(dialog.locator(".slide-option")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(dialog.locator(".slide-clock")).toHaveText("3");
+  await expect(dialog.locator(".slide-option")).toHaveCount(4, {
+    timeout: 5000,
+  });
+  await expect(dialog.locator(".slide-option.correct")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Reveal", exact: true }).click();
+  await expect(dialog.locator(".slide-option.correct")).toHaveCount(1);
+  await page.screenshot({
+    path: "test-results/presentation-preview.png",
+    fullPage: true,
+  });
+});
+
+test("deck backgrounds inherit and individual slides override them", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Deck style", exact: true }).click();
+  await page.getByLabel("Background colour", { exact: true }).fill("#123456");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  const canvas = page.locator(".editor-canvas .slide-canvas");
+  await expect(canvas).toHaveCSS("background-color", "rgb(18, 52, 86)");
+  await page.getByText("Slide appearance", { exact: true }).click();
+  await page.getByLabel("Use deck background", { exact: true }).uncheck();
+  await page.getByLabel("Background colour", { exact: true }).fill("#fedcba");
+  await expect(canvas).toHaveCSS("background-color", "rgb(254, 220, 186)");
+  await page.getByLabel("Use deck background", { exact: true }).check();
+  await expect(canvas).toHaveCSS("background-color", "rgb(18, 52, 86)");
+});
+
+function liveState(phase: SessionState["phase"] = "ready"): SessionState {
+  const slide = { ...deck.slides[2] };
+  delete (slide as Partial<typeof slide>).correct;
+  return {
+    id: deck.id,
+    title: deck.title,
+    code: "ABC123",
+    mode: "team",
+    status: "live",
+    phase,
+    index: 2,
+    slide,
+    slideCount: 7,
+    slides: deck.slides,
+    serverTime: new Date().toISOString(),
+    openedAt: null,
+    deadline: null,
+    attempt: null,
+    registrationOpen: true,
+    standings: [],
+    roundSlides: [],
+    answeredCount: 0,
+    entryCount: 1,
+    myAnswers: [],
+    displayToken: "display-token",
+  };
+}
+
+test("phone controller starts a countdown and reveals scored results", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-host", JSON.stringify(s)),
+    session,
+  );
+  await page.route("**/auth/v1/user", (r) => r.fulfill({ json: user }));
+  let phase: SessionState["phase"] = "ready";
+  let opened = 0;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "host_action") {
+      if (payload.command === "begin") {
+        phase = "countdown";
+        opened = Date.now() + 3000;
+      }
+      if (payload.command === "close") phase = "closed";
+      if (payload.command === "reveal") phase = "revealed";
+      return r.fulfill({ json: { ok: true } });
+    }
+    const s = liveState(phase);
+    if (phase === "countdown" && Date.now() >= opened) {
+      phase = "answering";
+      s.phase = phase;
+    }
+    s.openedAt = opened ? new Date(opened).toISOString() : null;
+    s.deadline = opened ? new Date(opened + 30000).toISOString() : null;
+    s.attempt = opened ? "attempt" : null;
+    if (["ready", "countdown"].includes(s.phase)) s.slide.options = [];
+    if (s.phase === "revealed") s.slide.correct = [0];
+    return r.fulfill({ json: s });
+  });
+  await page.goto(`/controller/${deck.id}`);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.locator(".slide-option")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Reveal results", exact: true }),
+  ).toBeDisabled();
+  await expect(page.locator(".slide-option")).toHaveCount(3, { timeout: 6000 });
+  await page
+    .getByRole("button", { name: "Close answers", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Reveal results", exact: true })
+    .click();
+  await expect(page.locator(".slide-option.correct")).toHaveCount(1);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "test-results/controller-mobile.png",
+    fullPage: true,
+  });
+});
+
+test("venue fullscreen hides console chrome and preserves the slide ratio", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    session,
+  );
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({ json: liveState("answering") }),
+  );
+  await page.goto(`/display/${deck.id}?token=display-token`);
+  await page
+    .getByRole("button", { name: "Full screen ↗", exact: true })
+    .click();
+  await expect
+    .poll(() => page.evaluate(() => document.fullscreenElement?.className))
+    .toBe("venue");
+  await expect(page.locator(".venue-bar")).toBeHidden();
+  const frame = await page.locator(".slide-frame").boundingBox();
+  expect(frame!.width / frame!.height).toBeCloseTo(16 / 9, 2);
+  await page.screenshot({ path: "test-results/venue-fullscreen.png" });
+});
+
+test("picture layouts stay inside the fixed canvas", async ({ page }) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("content");
+  await page
+    .getByRole("textbox", { name: "Headline", exact: true })
+    .fill("Picture round");
+  await page
+    .getByRole("textbox", { name: "Supporting text", exact: true })
+    .fill("Identify this coffee.");
+  await page.route("https://example.test/picture.png", (r) =>
+    r.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/qQAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    }),
+  );
+  await page
+    .getByRole("textbox", { name: "Image URL", exact: true })
+    .fill("https://example.test/picture.png");
+  await page.getByText("Slide appearance", { exact: true }).click();
+  for (const layout of ["left", "right", "large", "fullscreen", "background"]) {
+    await page
+      .getByRole("combobox", { name: "Image layout", exact: true })
+      .selectOption(layout);
+    const frame = await page
+      .locator(".editor-canvas .slide-frame")
+      .boundingBox();
+    const image = await page.locator(".editor-canvas img").boundingBox();
+    expect(image).not.toBeNull();
+    expect(image!.x).toBeGreaterThanOrEqual(frame!.x - 1);
+    expect(image!.y).toBeGreaterThanOrEqual(frame!.y - 1);
+    expect(image!.x + image!.width).toBeLessThanOrEqual(
+      frame!.x + frame!.width + 1,
+    );
+    expect(image!.y + image!.height).toBeLessThanOrEqual(
+      frame!.y + frame!.height + 1,
+    );
+  }
 });

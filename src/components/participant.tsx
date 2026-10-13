@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Check,
@@ -12,6 +12,7 @@ import { api, ensurePlayer } from "@/lib/supabase";
 import { useSession } from "@/lib/use-session";
 import { Brand, Countdown, Notice } from "./ui";
 import { SlideView } from "./slide-view";
+import { CountryMap } from "./country-map";
 import { Media } from "./media";
 import type { PublicSlide, SessionState } from "@/lib/model";
 function Answer({
@@ -39,7 +40,10 @@ function Answer({
     slide.kind === "preference" && slide.preferenceMode === "allocation";
   const open =
     state.phase === "answering" && state.status === "live" && !expired;
-  async function submit() {
+  const sending = useRef(false);
+  async function submit(choice?: number) {
+    if (sending.current || locked || !open) return;
+    sending.current = true;
     setBusy(true);
     setError("");
     try {
@@ -49,7 +53,7 @@ function Answer({
           id: state.id,
           attempt: state.attempt,
           slideId: slide.id,
-          answer: allocationMode ? allocation : selected,
+          answer: allocationMode ? allocation : (choice ?? selected),
         },
         "player",
       );
@@ -60,6 +64,7 @@ function Answer({
       await refresh();
     } finally {
       setBusy(false);
+      sending.current = false;
     }
   }
   useEffect(() => {
@@ -93,17 +98,55 @@ function Answer({
     const timer = setTimeout(() => setExpired(true), Math.max(0, remaining));
     return () => clearTimeout(timer);
   }, [state.deadline, state.serverTime]);
+  if (
+    locked &&
+    ["question", "map"].includes(slide.kind) &&
+    state.phase !== "revealed"
+  )
+    return (
+      <section className="phone-waiting">
+        <CheckCircle2 size={40} />
+        <h2>Answer received</h2>
+        <p>Waiting for the host to reveal the result.</p>
+      </section>
+    );
+  if (state.phase === "revealed" && ["question", "map"].includes(slide.kind))
+    return (
+      <section className="phone-outcome">
+        <h2>
+          {saved
+            ? saved.points > 0
+              ? "Correct!"
+              : "Incorrect"
+            : "No answer received"}
+        </h2>
+        {saved && <strong>{saved.points.toLocaleString()} points</strong>}
+        <h3>{slide.title}</h3>
+        <p>{slide.correct?.map((i) => slide.options[i]).join(" · ")}</p>
+      </section>
+    );
   return (
     <section className="phone-question">
       <span className="eyebrow">
-        {slide.segment} ·{" "}
-        {slide.kind === "preference" ? "YOUR FAVOURITE" : "BACK YOURSELF"}
+        {slide.segment}
+        {slide.kind === "preference" ? "Favourite vote" : ""}
       </span>
       <h1>{slide.title}</h1>
       {slide.body && <p>{slide.body}</p>}
       {slide.image && (
         <Media image={slide.image} alt={slide.title} role="player" />
       )}
+      {slide.kind === "map" && (
+        <CountryMap
+          countries={slide.mapCountries || []}
+          disabled={!open || locked || busy}
+          onChoose={(i) => {
+            setSelected(i);
+            void submit(i);
+          }}
+        />
+      )}
+      {state.phase === "countdown" && <p>Get ready…</p>}
       <div className="phone-options">
         {slide.options.map((o, i) =>
           allocationMode ? (
@@ -115,7 +158,7 @@ function Answer({
                 max={100}
                 step={1}
                 aria-label={`Points for ${o}`}
-                disabled={!open || locked}
+                disabled={!open || locked || busy}
                 value={
                   Array.isArray(saved?.answer) ? saved.answer[i] : allocation[i]
                 }
@@ -131,8 +174,11 @@ function Answer({
           ) : (
             <button
               key={i}
-              disabled={!open || locked}
-              onClick={() => setSelected(i)}
+              disabled={!open || locked || busy}
+              onClick={() => {
+                setSelected(i);
+                void submit(i);
+              }}
               className={`${(saved ? saved.answer === i : selected === i) ? "selected" : ""} ${state.phase === "revealed" && slide.correct?.includes(i) ? "correct" : ""}`}
             >
               <b>{String.fromCharCode(65 + i)}</b>
@@ -158,16 +204,9 @@ function Answer({
       {locked ? (
         <div className="answer-confirmed">
           <CheckCircle2 size={22} />
-          <span>
-            Answer received.
-            {state.phase === "revealed" &&
-            saved?.points != null &&
-            slide.kind === "question"
-              ? ` ${saved.points.toLocaleString()} points.`
-              : " Sit tight for the reveal."}
-          </span>
+          <span>Vote received.</span>
         </div>
-      ) : (
+      ) : allocationMode ? (
         <button
           className="button primary wide"
           disabled={
@@ -189,11 +228,36 @@ function Answer({
                 : "Answering is closed"}
           <ArrowRight size={18} />
         </button>
+      ) : (
+        <p className="small muted">
+          {busy
+            ? "Sending…"
+            : open
+              ? "Tap an answer to submit."
+              : state.phase === "ready"
+                ? "Waiting for the host"
+                : state.phase === "countdown"
+                  ? ""
+                  : "Answering is closed"}
+        </p>
       )}
       {open && (
         <p className="small muted">
           Your first submitted answer is final. Keep this page open.
         </p>
+      )}
+      {slide.kind === "preference" && (
+        <section className="live-votes">
+          <h3>Live votes</h3>
+          {slide.options.map((o, i) => (
+            <div key={i}>
+              <span>{o}</span>
+              <strong>
+                {state.results?.find((r) => r.option === i)?.total || 0}
+              </strong>
+            </div>
+          ))}
+        </section>
       )}
       {slide.kind === "preference" && (
         <p className="small muted">
@@ -218,6 +282,10 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
     );
   const s = state;
   const questions = s.roundSlides.length ? s.roundSlides : [s.slide];
+  const waitingForReveal =
+    ["question", "map"].includes(s.slide.kind) &&
+    s.phase !== "revealed" &&
+    questions.every((q) => s.myAnswers.some((a) => a.slide_id === q.id));
   return (
     <main className="phone-shell">
       <header className="phone-header">
@@ -231,19 +299,23 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
         <span>{s.code}</span>
       </div>
       {error && <Notice>{error} Your last confirmed answer is kept.</Notice>}
-      {s.phase === "answering" && (
+      {["answering", "countdown"].includes(s.phase) && (
         <div className="phone-timer">
-          <span>Make it count.</span>
-          <Countdown deadline={s.deadline} serverTime={s.serverTime} />
+          <span>
+            {s.phase === "countdown" ? "Get ready" : "Time remaining"}
+          </span>
+          <Countdown
+            deadline={s.phase === "countdown" ? s.openedAt : s.deadline}
+            serverTime={s.serverTime}
+          />
         </div>
       )}
       {s.status === "finished" ? (
         <>
-          <div className="phone-celebration">✳</div>
-          <h1>What a night.</h1>
-          <p>Thanks for being part of it.</p>
           <SlideView
             role="player"
+            settings={s.settings}
+            revealed
             slide={{
               ...s.slide,
               kind: "leaderboard",
@@ -255,15 +327,21 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
       ) : s.status === "lobby" ? (
         <div className="phone-waiting">
           <Coffee size={64} strokeWidth={1.2} />
-          <span className="eyebrow">YOU’RE IN GOOD COMPANY</span>
+
           <h1>You’re in.</h1>
           <p>
             The host will kick things off shortly.
             <br />
-            Keep this page open and enjoy your coffee.
+            Keep this page open.
           </p>
         </div>
-      ) : ["question", "preference"].includes(s.slide.kind) ? (
+      ) : waitingForReveal ? (
+        <section className="phone-waiting">
+          <CheckCircle2 size={40} />
+          <h2>Answer received</h2>
+          <p>Waiting for the host to reveal the result.</p>
+        </section>
+      ) : ["question", "map", "preference"].includes(s.slide.kind) ? (
         questions.map((slide) => (
           <Answer
             key={`${s.attempt ?? "ready"}:${slide.id}`}
@@ -275,13 +353,11 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
       ) : (
         <SlideView
           role="player"
+          settings={s.settings}
           slide={s.slide}
           standings={s.phase === "revealed" ? s.standings : []}
         />
       )}
-      <footer className="phone-footer">
-        SLURPSUP · COME FOR THE COFFEE, STAY FOR THE COMPANY.
-      </footer>
     </main>
   );
 }
@@ -340,13 +416,7 @@ export function Participant() {
     <main className="join-page">
       <Brand />
       <div className="join-intro">
-        <span className="eyebrow">GOOD COFFEE. GOOD COMPANY.</span>
-        <h1>
-          A little friendly
-          <br />
-          competition<span className="purple">.</span>
-        </h1>
-        <p>Grab your people. Pick a name. You’re almost in.</p>
+        <h1>Join the game</h1>
       </div>
       <form
         className="join-form stack"

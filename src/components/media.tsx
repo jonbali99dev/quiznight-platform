@@ -7,7 +7,9 @@ export function Media({
   image,
   alt,
   role = "host",
+  className = "slide-image",
 }: {
+  className?: string;
   image: string;
   alt: string;
   role?: "host" | "player" | "display";
@@ -48,7 +50,7 @@ export function Media({
   return error ? (
     <p className="muted">Picture unavailable. The host can check the upload.</p>
   ) : url ? (
-    <img className="slide-image" src={url} alt={alt} />
+    <img className={className} src={url} alt={alt} />
   ) : (
     <div className="media-loading">Loading picture…</div>
   );

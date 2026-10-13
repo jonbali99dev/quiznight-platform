@@ -55,5 +55,14 @@ export function useSession(
       dispose();
     };
   }, [id, role, refresh]);
+  useEffect(() => {
+    if (!state || state.phase !== "countdown" || !state.openedAt) return;
+    const delay = Math.max(
+      0,
+      Date.parse(state.openedAt) - Date.parse(state.serverTime),
+    );
+    const timer = setTimeout(() => void refresh(), delay + 30);
+    return () => clearTimeout(timer);
+  }, [state, refresh]);
   return { state, error, connected, refresh };
 }

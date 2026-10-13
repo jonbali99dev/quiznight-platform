@@ -3,7 +3,7 @@ export default defineConfig({
   testDir: "./tests/browser",
   timeout: 30000,
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL: "http://127.0.0.1:3002",
     headless: true,
     launchOptions: {
       executablePath: process.env.QUIZ_BROWSER_PATH || "/usr/bin/chromium",
@@ -11,8 +11,8 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: "npm run dev -- --hostname 127.0.0.1",
-    url: "http://127.0.0.1:3000",
+    command: "npm run dev -- --hostname 127.0.0.1 --port 3002",
+    url: "http://127.0.0.1:3002",
     reuseExistingServer: !process.env.CI,
     timeout: 60000,
   },

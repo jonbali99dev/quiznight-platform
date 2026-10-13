@@ -26,6 +26,16 @@ describe("modular slide validation", () => {
     for (const s of sampleDeck())
       expect(slideSchema.safeParse(s).success).toBe(true);
   });
+  it("validates map choices and joins without quiz answers", () => {
+    expect(slideSchema.safeParse(newSlide("join")).success).toBe(true);
+    expect(slideSchema.safeParse(newSlide("map")).success).toBe(true);
+    expect(
+      slideSchema.safeParse({
+        ...newSlide("map"),
+        mapCountries: ["340", "340", "222", "484"],
+      }).success,
+    ).toBe(false);
+  });
   it("rejects a question without a correct answer or enough options", () => {
     const s = newSlide();
     expect(slideSchema.safeParse({ ...s, correct: [] }).success).toBe(false);

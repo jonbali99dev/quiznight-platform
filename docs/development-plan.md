@@ -137,7 +137,13 @@ Content decisions for recreating Melbourne, which need not block the app shell:
 - Reviewed correct-answer key and time limits; avoid inferring a fully reliable key from result charts alone.
 - Which slides are scored, unscored, or informational, especially warm-ups and preference slides.
 
-## Practical limits and current access
+## Refinement pass (13 October 2026)
+
+Confirmed behaviour: all scored quiz questions use a 3-second countdown before choices appear; the answering window starts after that countdown. Multiple-choice taps submit immediately; correctness and points stay hidden until the host reveal. Favourite-coffee votes show live totals and do not affect competition scores. Slides use structured editable layouts with a fixed 16:9 frame, global backgrounds and per-slide overrides. Preview, a join slide, an authenticated phone controller, country-map questions and simple motion are implemented.
+
+GitHub write access is verified for `jonbali99dev/quiznight-platform`; Vercel deploys main through its GitHub integration. Supabase project `howitpmhylqhqnuhbiwi` is configured, with the confirmed host identity and deployed database migrations. The current implementation uses only a publishable Supabase browser key; no server secret is required. The access notes below describe the initial planning session.
+
+## Practical limits and initial access
 
 - Browser/network delay varies. Server scoring reduces tampering but cannot guarantee millisecond equality across devices; preload media and offer fixed points when speed is inappropriate.
 - Cached slide content cannot make a cloud-hosted multiplayer competition fully functional during a venue internet outage. A local-network/offline host would be a separate architecture.

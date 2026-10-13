@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { QRCodeSVG } from "qrcode.react";
+import { newSlide } from "@/lib/model";
 import { ensurePlayer } from "@/lib/supabase";
 import { useSession } from "@/lib/use-session";
 import { SlideView } from "./slide-view";
@@ -32,7 +32,10 @@ function Screen({ id, token }: { id: string; token: string }) {
           <button
             className="text-button"
             onClick={() =>
-              void document.documentElement.requestFullscreen().catch(() => {})
+              void document
+                .querySelector(".venue")
+                ?.requestFullscreen()
+                .catch(() => {})
             }
           >
             Full screen ↗
@@ -40,46 +43,40 @@ function Screen({ id, token }: { id: string; token: string }) {
         </div>
       </div>
       {error && <Notice>{error}</Notice>}
-      {s.status === "lobby" ? (
-        <section className="venue-lobby">
-          <span className="eyebrow">THE NEXT GOOD NIGHT STARTS HERE</span>
-          <h1>{s.title}</h1>
-          <p>
-            One phone per {s.mode === "team" ? "team" : "competitor"}. Join in
-            and back yourself.
-          </p>
-          <div className="venue-join">
-            <div>
-              <span>JOIN THE NIGHT</span>
-              <strong>{s.code}</strong>
-              <p>{origin.replace(/^https?:\/\//, "")}/join</p>
-            </div>
-            {origin && (
-              <QRCodeSVG
-                value={`${origin}/join?code=${s.code}`}
-                size={210}
-                marginSize={4}
-              />
-            )}
-          </div>
-        </section>
-      ) : (
+      <div
+        className="slide-transition"
+        key={s.status === "lobby" ? "lobby" : s.slide.id}
+      >
         <SlideView
           role="display"
+          settings={s.settings}
           slide={
-            s.status === "finished"
+            s.status === "lobby"
               ? {
-                  ...s.slide,
-                  kind: "leaderboard",
-                  title: "What a night. Final standings.",
+                  ...newSlide("join"),
+                  title: s.title,
+                  segment: "",
+                  body: "Join the game",
                 }
-              : s.slide
+              : s.status === "finished"
+                ? { ...s.slide, kind: "leaderboard", title: "Final standings" }
+                : s.slide
           }
           standings={s.phase === "revealed" ? s.standings : []}
           revealed={s.phase === "revealed"}
           results={s.results}
+          choicesVisible={!["ready", "countdown"].includes(s.phase)}
+          code={s.code}
+          joinUrl={`${origin}/join?code=${s.code}`}
+          clock={
+            s.phase === "countdown" ? (
+              <Countdown deadline={s.openedAt} serverTime={s.serverTime} />
+            ) : s.phase === "answering" ? (
+              <Countdown deadline={s.deadline} serverTime={s.serverTime} />
+            ) : undefined
+          }
         />
-      )}
+      </div>
       <footer className="venue-footer">
         <span>
           JOIN AT {origin.replace(/^https?:\/\//, "")}/join · <b>{s.code}</b>
@@ -92,11 +89,7 @@ function Screen({ id, token }: { id: string; token: string }) {
             <Countdown deadline={s.deadline} serverTime={s.serverTime} />
           </>
         ) : (
-          <span>
-            {s.status === "finished"
-              ? "THANKS FOR BEING PART OF IT."
-              : "COFFEE, COMMUNITY & A LITTLE COMPETITION."}
-          </span>
+          <span>{s.phase === "countdown" ? "Get ready" : ""}</span>
         )}
       </footer>
       {s.roundSlides.length > 1 && (

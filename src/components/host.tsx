@@ -99,7 +99,7 @@ export function Host({ id }: { id: string }) {
     );
   const s = state,
     slide = s.slide;
-  const interactive = ["question", "preference"].includes(slide.kind),
+  const interactive = ["question", "map", "preference"].includes(slide.kind),
     finished = s.status === "finished";
   const nextIndex =
     s.roundSlides.length > 1
@@ -128,6 +128,14 @@ export function Host({ id }: { id: string }) {
             <Download size={16} />
             Results
           </button>
+          <a
+            className="button secondary"
+            href={`/controller/${id}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Phone controller
+          </a>
           {s.displayToken && (
             <a
               className="button primary"
@@ -143,7 +151,6 @@ export function Host({ id }: { id: string }) {
       </header>
       <div className="host-title">
         <div>
-          <span className="eyebrow">YOU SET THE PACE</span>
           <h1>{s.title}</h1>
         </div>
         <span className="badge">
@@ -164,6 +171,10 @@ export function Host({ id }: { id: string }) {
           </div>
           <SlideView
             slide={slide}
+            settings={s.settings}
+            choicesVisible={!["ready", "countdown"].includes(s.phase)}
+            code={s.code}
+            joinUrl={`${origin}/join?code=${s.code}`}
             standings={s.phase === "revealed" ? s.standings : []}
             revealed={s.phase === "revealed"}
             results={s.results}
@@ -172,7 +183,10 @@ export function Host({ id }: { id: string }) {
             <button
               className="button secondary"
               disabled={
-                busy || s.index === 0 || s.phase === "answering" || finished
+                busy ||
+                s.index === 0 ||
+                ["answering", "countdown"].includes(s.phase) ||
+                finished
               }
               onClick={() => void command("goto", { index: s.index - 1 })}
             >
@@ -192,10 +206,12 @@ export function Host({ id }: { id: string }) {
               )}
               {interactive && !finished && (
                 <>
-                  {s.phase === "answering" ? (
+                  {["answering", "countdown"].includes(s.phase) ? (
                     <>
                       <Countdown
-                        deadline={s.deadline}
+                        deadline={
+                          s.phase === "countdown" ? s.openedAt : s.deadline
+                        }
                         serverTime={s.serverTime}
                       />
                       <button
@@ -214,30 +230,36 @@ export function Host({ id }: { id: string }) {
                       onClick={() => void command("begin")}
                     >
                       <Play size={17} />
-                      Start {slide.duration}s window
+                      Play · {slide.duration}s
                     </button>
                   )}
                 </>
               )}
-              {s.phase !== "answering" && !finished && (
-                <button
-                  className="button lime"
-                  disabled={busy || s.phase === "revealed"}
-                  onClick={() => void command("reveal")}
-                >
-                  <Trophy size={17} />
-                  {slide.kind === "leaderboard"
-                    ? "Reveal standings"
-                    : "Reveal results"}
-                </button>
-              )}
+              {!["answering", "countdown"].includes(s.phase) &&
+                ["question", "map", "leaderboard"].includes(slide.kind) &&
+                !finished && (
+                  <button
+                    className="button lime"
+                    disabled={
+                      busy ||
+                      s.phase === "revealed" ||
+                      (slide.kind !== "leaderboard" && !s.attempt)
+                    }
+                    onClick={() => void command("reveal")}
+                  >
+                    <Trophy size={17} />
+                    {slide.kind === "leaderboard"
+                      ? "Reveal standings"
+                      : "Reveal results"}
+                  </button>
+                )}
             </div>
             <button
               className="button secondary"
               disabled={
                 busy ||
                 nextIndex >= s.slideCount ||
-                s.phase === "answering" ||
+                ["answering", "countdown"].includes(s.phase) ||
                 finished
               }
               onClick={() => void command("goto", { index: nextIndex })}
@@ -264,17 +286,16 @@ export function Host({ id }: { id: string }) {
           )}
           <section className="host-notes">
             <span className="eyebrow">PRIVATE SPEAKER NOTES</span>
-            <p>
-              {s.slides?.[s.index]?.notes ||
-                "No notes for this slide. Take your time, enjoy the room."}
-            </p>
+            <p>{s.slides?.[s.index]?.notes || "No notes"}</p>
           </section>
           <div className="host-slide-strip">
             {s.slides?.map((item, i) => (
               <button
                 key={item.id}
                 className={i === s.index ? "active" : ""}
-                disabled={s.phase === "answering" || finished}
+                disabled={
+                  ["answering", "countdown"].includes(s.phase) || finished
+                }
                 onClick={() => void command("goto", { index: i })}
               >
                 <span>{String(i + 1).padStart(2, "0")}</span>
@@ -285,7 +306,18 @@ export function Host({ id }: { id: string }) {
         </main>
         <aside className="host-panel">
           <section className="join-card">
-            <span className="eyebrow">GATHER YOUR PEOPLE</span>
+            <details>
+              <summary>Scan for phone controller</summary>
+              {origin && (
+                <QRCodeSVG
+                  value={`${origin}/controller/${id}`}
+                  size={150}
+                  marginSize={3}
+                />
+              )}
+              <p className="small muted">Sign in with your host account.</p>
+            </details>
+
             <h2>Join the night.</h2>
             <div className="join-code">{s.code}</div>
             {origin && (
@@ -380,7 +412,9 @@ export function Host({ id }: { id: string }) {
           </details>
           <button
             className="button dark wide"
-            disabled={finished || busy || s.phase === "answering"}
+            disabled={
+              finished || busy || ["answering", "countdown"].includes(s.phase)
+            }
             onClick={() => {
               if (confirm("Finish this night and publish final standings?"))
                 void command("finish");

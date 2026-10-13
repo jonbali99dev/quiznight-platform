@@ -4,7 +4,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
-  Check,
   Copy,
   Folder,
   Layers,
@@ -13,7 +12,6 @@ import {
   Radio,
   Search,
   Settings2,
-  Sparkles,
   Trash2,
   Users,
 } from "lucide-react";
@@ -152,14 +150,6 @@ export function Studio() {
           </button>
         </nav>
         <div className="sidebar-bottom">
-          <div className="community-note">
-            <Sparkles size={22} />
-            <strong>
-              A little competition.
-              <br />A lot of community.
-            </strong>
-            <p>Made for the people around the table.</p>
-          </div>
           <a href="/join" className="participant-link">
             <Users size={18} />
             Join a quiz night
@@ -190,7 +180,7 @@ export function Studio() {
       <main className="studio-main">
         <header className="topbar">
           <span>
-            <span className="status-dot" /> BUILT FOR GOOD NIGHTS
+            <span className="status-dot" /> QUIZ NIGHT STUDIO
           </span>
           <div>
             <span className="badge">SLURPSUP COMMUNITY</span>
@@ -207,65 +197,14 @@ export function Studio() {
           <>
             <div className="page-heading">
               <div>
-                <span className="eyebrow">MAKE SOMETHING MEMORABLE</span>
-                <h1>
-                  Your next great
-                  <br />
-                  quiz night starts here<span className="purple">.</span>
-                </h1>
-                <p>
-                  Make a deck. Gather your people. Let the good questions roll.
-                </p>
+                <h1>Quiz night studio</h1>
+                <p>Create and manage your presentations.</p>
               </div>
               <button className="button primary" onClick={newDeck}>
                 <Plus size={19} />
                 Create a deck
               </button>
             </div>
-            <section className="welcome-banner">
-              <div>
-                <span className="eyebrow">MORE THAN A SLIDESHOW</span>
-                <h2>
-                  Questions with a little
-                  <br />
-                  extra buzz.
-                </h2>
-                <p>
-                  Slides, live answers and friendly competition.
-                  <br />
-                  All in one place, all your way.
-                </p>
-                <button onClick={newDeck} className="text-button">
-                  Build your first night
-                  <ArrowRight size={18} />
-                </button>
-              </div>
-              <div className="banner-art" aria-hidden="true">
-                <div className="mini-card mini-question">
-                  <span>ROUND 01</span>
-                  <strong>Trust your taste.</strong>
-                  <div>
-                    <b>A</b>Washed
-                  </div>
-                  <div className="selected">
-                    <b>B</b>Natural
-                    <Check size={15} />
-                  </div>
-                  <div>
-                    <b>C</b>Honey
-                  </div>
-                </div>
-                <div className="mini-card mini-score">
-                  <span>THE STANDINGS</span>
-                  <strong>☕ The Bean Team</strong>
-                  <b>
-                    2,850 <small>pts</small>
-                  </b>
-                  <div className="mini-bar" />
-                </div>
-                <span className="art-star">✳</span>
-              </div>
-            </section>
             <div className="section-heading">
               <h2>
                 My decks <span className="count">{decks.length}</span>
@@ -295,7 +234,11 @@ export function Studio() {
                     onClick={() => setSelected(d)}
                     aria-label={`Edit ${d.title}`}
                   >
-                    <SlideView slide={d.slides[0]} compact />
+                    <SlideView
+                      slide={d.slides[0]}
+                      settings={d.settings}
+                      compact
+                    />
                   </button>
                   <div className="deck-info">
                     <div>
@@ -370,16 +313,8 @@ export function Studio() {
                 <span>
                   <Plus size={28} />
                 </span>
-                <strong>
-                  {decks.length
-                    ? "Room for another good night"
-                    : "Your first night starts here"}
-                </strong>
-                <p>
-                  Create a deck from our coffee-night starter.
-                  <br />
-                  Make every slide your own.
-                </p>
+                <strong>New deck</strong>
+                <p>Start with an editable coffee quiz.</p>
                 <b>
                   Create a deck
                   <ArrowRight size={16} />
@@ -462,12 +397,12 @@ export function Studio() {
                 [
                   "03",
                   "You set the pace",
-                  "Preview the question, then start the answering window. Correct answers earn 1,000 to 500 points over 30 seconds. Close, reveal, then move on.",
+                  "Press Play for a 3-second countdown. Choices then appear and the answering timer starts. Close answers and reveal scored quiz results before moving on.",
                 ],
                 [
                   "04",
                   "Give the room a moment",
-                  "Leaderboard slides reveal standings when you choose. Favourite-coffee votes stay separate from the competition. Pause between questions and enjoy the company.",
+                  "Leaderboard slides reveal standings when you choose. Favourite-coffee totals update live and stay separate from competition scores.",
                 ],
               ].map(([n, t, b]) => (
                 <article key={n}>
@@ -485,12 +420,6 @@ export function Studio() {
             </Notice>
           </>
         )}
-        <footer className="studio-footer">
-          <span>GOOD COFFEE. GOOD PEOPLE. GOOD QUESTIONS.</span>
-          <span>
-            Made for the SlurpsUp community <span className="purple">↗</span>
-          </span>
-        </footer>
       </main>
       {login && (
         <Modal title="Host sign in" onClose={() => setLogin(false)}>
@@ -498,10 +427,7 @@ export function Studio() {
         </Modal>
       )}
       {launch && (
-        <Modal
-          title="Let’s make a night of it."
-          onClose={() => setLaunch(null)}
-        >
+        <Modal title="Create event" onClose={() => setLaunch(null)}>
           <form
             className="stack"
             onSubmit={(e) => {

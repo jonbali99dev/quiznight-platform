@@ -9,7 +9,7 @@ create table quiz_private.host_emails (email text primary key);
 insert into quiz_private.host_emails values ('jonbali99dev@gmail.com');
 create table quiz_private.decks (
  id uuid primary key, owner_id uuid not null references auth.users(id), title text not null,
- slides jsonb not null, revision integer not null default 1, archived boolean not null default false,
+ settings jsonb not null default '{}', slides jsonb not null, revision integer not null default 1, archived boolean not null default false,
  updated_at timestamptz not null default now()
 );
 create table quiz_private.sessions (
@@ -85,6 +85,29 @@ $$;
 create function quiz_private.notify(sid uuid) returns void language plpgsql set search_path='' as $$
  begin perform realtime.send(jsonb_build_object('session',sid),'changed','quiz:'||sid::text,true); end;
 $$;
+create function quiz_private.validate_appearance(value jsonb) returns void language plpgsql set search_path='' as $$
+declare key text; img text;
+begin
+ if jsonb_typeof(value) is distinct from 'object' then raise exception 'Invalid appearance settings';end if;
+ foreach key in array array['background','textColor','accentColor'] loop
+  if value ? key and value->>key !~ '^#[0-9a-fA-F]{6}$' then raise exception 'Choose a valid colour';end if;
+ end loop;
+ img=coalesce(value->>'backgroundImage','');
+ if length(img)>2000 or (img<>'' and img not like 'https://%' and img not like 'media:%') then raise exception 'Use an uploaded background or HTTPS URL';end if;
+ if img like 'media:%' and split_part(substring(img from 7),'/',1)<>auth.uid()::text then raise exception 'This background belongs to another host';end if;
+ if value ? 'font' and value->>'font' not in ('sans','serif') then raise exception 'Invalid font';end if;
+ if value ? 'imageLayout' and value->>'imageLayout' not in ('left','right','large','fullscreen','background') then raise exception 'Invalid image layout';end if;
+ if value ? 'imageFit' and value->>'imageFit' not in ('contain','cover') then raise exception 'Invalid image fit';end if;
+ if value ? 'align' and value->>'align' not in ('left','center') then raise exception 'Invalid alignment';end if;
+ if length(coalesce(value->>'brand',''))>120 or length(coalesce(value->>'footer',''))>300 then raise exception 'Appearance text is too long';end if;
+ if value ? 'titleSize' and (value->>'titleSize')::numeric not between 20 and 90 then raise exception 'Invalid title size';end if;
+ if value ? 'bodySize' and (value->>'bodySize')::numeric not between 12 and 36 then raise exception 'Invalid body size';end if;
+ if value ? 'padding' and (value->>'padding')::numeric not between 16 and 80 then raise exception 'Invalid padding';end if;
+end;$$;
+create function quiz_private.visible_slide(slide jsonb,phase text) returns jsonb language sql immutable set search_path='' as $$
+ select case when slide->>'kind' in ('question','map') and phase in ('ready','countdown') then quiz_private.clean_slide(slide,false)||jsonb_build_object('options','[]'::jsonb,'mapCountries','[]'::jsonb) else quiz_private.clean_slide(slide,phase='revealed') end;
+$$;
+
 create function quiz_private.validate_slides(slides jsonb) returns void language plpgsql set search_path='' as $$
 declare s jsonb; ids text[]='{}'; n integer; c integer;
 begin
@@ -92,17 +115,19 @@ begin
  for s in select value from jsonb_array_elements(slides) loop
   if s->>'id' is null then raise exception 'Every slide needs an ID';end if; perform (s->>'id')::uuid;
   if s->>'id'=any(ids) then raise exception 'Slide IDs must be unique'; end if; ids=array_append(ids,s->>'id');
-  if s->>'kind' is null or s->>'kind' not in ('title','content','round','question','preference','leaderboard') then raise exception 'Unsupported slide type'; end if;
+  if s->>'kind' is null or s->>'kind' not in ('title','content','round','question','preference','leaderboard','join','map') then raise exception 'Unsupported slide type'; end if;
   if length(coalesce(s->>'title','')) not between 1 and 300 or length(coalesce(s->>'body',''))>6000 or length(coalesce(s->>'notes',''))>6000 or length(coalesce(s->>'segment',''))>120 then raise exception 'Slide text is too long or missing'; end if;
   if coalesce(s->>'image','')<>'' and s->>'image' not like 'https://%' and s->>'image' not like 'media:%' then raise exception 'Use an uploaded image or HTTPS image URL'; end if;
   if s->>'image' like 'media:%' and split_part(substring(s->>'image' from 7),'/',1)<>auth.uid()::text then raise exception 'This image belongs to another host'; end if;
   if coalesce((s->>'duration')::integer,0) not between 5 and 300 or coalesce(s->>'scoring','') not in ('speed','fixed') or coalesce(s->>'delivery','') not in ('single','round') or coalesce(s->>'theme','') not in ('cream','violet','dark') or coalesce(s->>'preferenceMode','') not in ('single','allocation') then raise exception 'Invalid slide settings'; end if;
-  if s->>'kind' in ('question','preference') then
+  if s->>'kind' in ('question','map','preference') then
    if jsonb_typeof(s->'options') is distinct from 'array' then raise exception 'Answer options are required'; end if;
    n=jsonb_array_length(s->'options');if n not between 2 and 12 then raise exception 'Use 2 to 12 options'; end if;
    if exists(select 1 from jsonb_array_elements_text(s->'options') o where length(trim(o)) not between 1 and 300) then raise exception 'Answer options cannot be empty'; end if;
   end if;
-  if s->>'kind'='question' then
+  perform quiz_private.validate_appearance(s);
+  if s->>'kind'='map' and (jsonb_typeof(s->'mapCountries') is distinct from 'array' or jsonb_array_length(s->'mapCountries')<>n or exists(select 1 from jsonb_array_elements_text(s->'mapCountries') country_code where country_code !~ '^[0-9]{3}$') or (select count(distinct country_code) from jsonb_array_elements_text(s->'mapCountries') country_code)<>n) then raise exception 'Choose unique countries for each map option';end if;
+  if s->>'kind' in ('question','map') then
    if jsonb_typeof(s->'correct') is distinct from 'array' or jsonb_array_length(s->'correct') not between 1 and n then raise exception 'Choose at least one correct answer'; end if;
    if exists(select 1 from jsonb_array_elements_text(s->'correct') ci where ci::integer<0 or ci::integer>=n) then raise exception 'Correct answer is outside the options';end if;
   end if;
@@ -120,21 +145,22 @@ begin
 
  if action='library' then
   if not ishost then raise exception 'Your account does not have host access' using errcode='42501';end if;
-  return jsonb_build_object('decks',coalesce((select jsonb_agg(to_jsonb(q) order by q.updated_at desc) from (select id,title,slides,updated_at,revision from quiz_private.decks where owner_id=uid and not archived) q),'[]'),
+  return jsonb_build_object('decks',coalesce((select jsonb_agg(to_jsonb(q) order by q.updated_at desc) from (select id,title,slides,settings,updated_at,revision from quiz_private.decks where owner_id=uid and not archived) q),'[]'),
    'sessions',coalesce((select jsonb_agg(to_jsonb(q) order by q.created_at desc) from (select id,title,code,mode,status,created_at from quiz_private.sessions where owner_id=uid) q),'[]'));
  elsif action='save_deck' then
   if not ishost then raise exception 'Host access required' using errcode='42501';end if;
   deckinput=payload->'deck';if length(trim(coalesce(deckinput->>'title',''))) not between 1 and 160 then raise exception 'Give your deck a name of up to 160 characters';end if;
   perform quiz_private.validate_slides(deckinput->'slides');
+  perform quiz_private.validate_appearance(coalesce(deckinput->'settings','{}'));
   select * into d from quiz_private.decks where id=(deckinput->>'id')::uuid for update;
   if found then
    if d.owner_id<>uid then raise exception 'This deck belongs to another host' using errcode='42501';end if;
    if d.revision is distinct from (deckinput->>'revision')::integer then raise exception 'This deck changed in another tab. Reopen it before editing.';end if;
-   update quiz_private.decks set title=trim(deckinput->>'title'),slides=deckinput->'slides',revision=revision+1,updated_at=clock_timestamp() where id=d.id returning * into d;
+   update quiz_private.decks set title=trim(deckinput->>'title'),slides=deckinput->'slides',settings=coalesce(deckinput->'settings','{}'),revision=revision+1,updated_at=clock_timestamp() where id=d.id returning * into d;
   else
-   insert into quiz_private.decks(id,owner_id,title,slides) values((deckinput->>'id')::uuid,uid,trim(deckinput->>'title'),deckinput->'slides') returning * into d;
+   insert into quiz_private.decks(id,owner_id,title,slides,settings) values((deckinput->>'id')::uuid,uid,trim(deckinput->>'title'),deckinput->'slides',coalesce(deckinput->'settings','{}')) returning * into d;
   end if;
-  return jsonb_build_object('id',d.id,'title',d.title,'slides',d.slides,'revision',d.revision,'updated_at',d.updated_at);
+  return jsonb_build_object('id',d.id,'title',d.title,'slides',d.slides,'settings',d.settings,'revision',d.revision,'updated_at',d.updated_at);
  elsif action='archive_deck' then
   if not ishost then raise exception 'Host access required' using errcode='42501';end if;
   update quiz_private.decks set archived=true where id=(payload->>'id')::uuid and owner_id=uid;return '{}'::jsonb;
@@ -145,7 +171,7 @@ begin
   if length(trim(coalesce(payload->>'title',''))) not between 1 and 160 or payload->>'mode' not in ('team','solo') then raise exception 'Choose an event name and competition format';end if;
   loop
    begin
-    insert into quiz_private.sessions(owner_id,title,code,mode,deck) values(uid,trim(payload->>'title'),upper(substr(replace(gen_random_uuid()::text,'-',''),1,6)),payload->>'mode',jsonb_build_object('title',d.title,'slides',d.slides)) returning * into s;exit;
+    insert into quiz_private.sessions(owner_id,title,code,mode,deck) values(uid,trim(payload->>'title'),upper(substr(replace(gen_random_uuid()::text,'-',''),1,6)),payload->>'mode',jsonb_build_object('title',d.title,'slides',d.slides,'settings',d.settings)) returning * into s;exit;
    exception when unique_violation then null;end;
   end loop;
   return jsonb_build_object('id',s.id,'code',s.code);
@@ -171,7 +197,7 @@ begin
  current_slide=s.deck->'slides'->s.slide_index;
  select * into a from quiz_private.attempts where id=s.attempt_id;
  select * into e from quiz_private.entries where session_id=s.id and user_id=uid;
- phase=case when s.phase='answering' and clock_timestamp()>=a.deadline then 'closed' else s.phase end;
+ phase=case when s.phase='answering' and clock_timestamp()>=a.deadline then 'closed' when s.phase='answering' and clock_timestamp()<a.opened_at then 'countdown' else s.phase end;
  if action in ('host_action','export','adjust') and (not ishost or s.owner_id<>uid) then raise exception 'Only this event’s host can do that' using errcode='42501';end if;
 
  if action='host_action' then
@@ -179,36 +205,38 @@ begin
   case payload->>'command'
   when 'registration' then update quiz_private.sessions set registration_open=(payload->>'open')::boolean where id=s.id;
   when 'begin' then
-   if phase='answering' then raise exception 'A question is already open';end if;
-   if current_slide->>'kind' not in ('question','preference') then raise exception 'Choose a question or vote first';end if;
+   if phase in ('answering','countdown') then raise exception 'A question is already open';end if;
+   if current_slide->>'kind' not in ('question','map','preference') then raise exception 'Choose a question or vote first';end if;
    ids=jsonb_build_array(current_slide->>'id');
-   if current_slide->>'kind'='question' and current_slide->>'delivery'='round' then
+   if current_slide->>'kind' in ('question','map') and current_slide->>'delivery'='round' then
     i=s.slide_index+1;
     while i<jsonb_array_length(s.deck->'slides') loop
      slide=s.deck->'slides'->i;
-     exit when slide->>'kind'<>'question' or slide->>'segment' is distinct from current_slide->>'segment';
+     exit when slide->>'kind' not in ('question','map') or slide->>'segment' is distinct from current_slide->>'segment';
      ids=ids||jsonb_build_array(slide->>'id');i=i+1;
     end loop;
    end if;
    if exists(select 1 from quiz_private.attempts p where p.session_id=s.id and not p.voided and exists(select 1 from jsonb_array_elements_text(p.slide_ids) x where ids ? x)) then raise exception 'This question was already run. Cancel its attempt before restarting.';end if;
-   arrival=clock_timestamp();
-   insert into quiz_private.attempts(session_id,slide_ids,opened_at,deadline,whole_round) values(s.id,ids,arrival,arrival+make_interval(secs=>(current_slide->>'duration')::integer),current_slide->>'delivery'='round' and current_slide->>'kind'='question') returning * into a;
+   arrival=clock_timestamp()+case when current_slide->>'kind' in ('question','map') then interval '3 seconds' else interval '0 seconds' end;
+   insert into quiz_private.attempts(session_id,slide_ids,opened_at,deadline,whole_round) values(s.id,ids,arrival,arrival+make_interval(secs=>(current_slide->>'duration')::integer),current_slide->>'delivery'='round' and current_slide->>'kind' in ('question','map')) returning * into a;
    update quiz_private.sessions set attempt_id=a.id,phase='answering',status='live' where id=s.id;
   when 'close' then update quiz_private.sessions set phase='closed' where id=s.id;
   when 'reveal' then
-   if phase='answering' then raise exception 'Close answering before revealing';end if;
+   if current_slide->>'kind' not in ('question','map','leaderboard') then raise exception 'Only scored quizzes and standings have a reveal';end if;
+   if current_slide->>'kind' in ('question','map') and a.id is null then raise exception 'Play this question before revealing';end if;
+   if phase in ('answering','countdown') then raise exception 'Close answering before revealing';end if;
    update quiz_private.sessions set phase='revealed',leaderboard=case when current_slide->>'kind'='leaderboard' then quiz_private.standings(s.id) else leaderboard end where id=s.id;
   when 'void' then
    update quiz_private.attempts set voided=true where id=s.attempt_id;
    update quiz_private.sessions set attempt_id=null,phase='ready' where id=s.id;
   when 'goto' then
-   if phase='answering' then raise exception 'Close or cancel the question before moving on';end if;
+   if phase in ('answering','countdown') then raise exception 'Close or cancel the question before moving on';end if;
    nextindex=(payload->>'index')::integer;
    if nextindex is null or nextindex<0 or nextindex>=jsonb_array_length(s.deck->'slides') then raise exception 'Slide is outside this deck';end if;
    select * into a from quiz_private.attempts p where p.session_id=s.id and not p.voided and p.slide_ids ? (s.deck->'slides'->nextindex->>'id') order by opened_at desc limit 1;
    update quiz_private.sessions set slide_index=nextindex,phase=case when a.id is null then 'ready' else 'closed' end,attempt_id=a.id,status='live' where id=s.id;
   when 'finish' then
-   if phase='answering' then raise exception 'Close the current question before finishing';end if;
+   if phase in ('answering','countdown') then raise exception 'Close the current question before finishing';end if;
    update quiz_private.sessions set status='finished',registration_open=false,phase='revealed',leaderboard=quiz_private.standings(s.id) where id=s.id;
   else raise exception 'Unsupported host command';end case;
   perform quiz_private.notify(s.id);return jsonb_build_object('ok',true);
@@ -237,7 +265,7 @@ begin
   else
    if jsonb_typeof(submitted) is distinct from 'number' then raise exception 'Choose one answer';end if;
    allocation_value=submitted::text::numeric;if allocation_value<>trunc(allocation_value) or allocation_value<0 or allocation_value>=n then raise exception 'Choose an available answer';end if;
-   if slide->>'kind'='question' and (slide->'correct') @> jsonb_build_array(allocation_value::integer) then
+   if slide->>'kind' in ('question','map') and (slide->'correct') @> jsonb_build_array(allocation_value::integer) then
     points=case when a.whole_round or slide->>'scoring'='fixed' then 1000 else greatest(500,least(1000,round(1000-500*extract(epoch from (arrival-a.opened_at))/extract(epoch from(a.deadline-a.opened_at)))::integer)) end;
    end if;
   end if;
@@ -254,15 +282,15 @@ begin
   elsif not (ishost and s.owner_id=uid) and e.id is null then raise exception 'Join this event first' using errcode='42501';end if;
   ids=coalesce(a.slide_ids,'[]');
   result=jsonb_build_object('id',s.id,'title',s.title,'code',s.code,'mode',s.mode,'status',s.status,'phase',phase,'index',s.slide_index,
-   'slide',quiz_private.clean_slide(current_slide,phase='revealed'),'slideCount',jsonb_array_length(s.deck->'slides'),
+   'settings',coalesce(s.deck->'settings','{}'),'slide',quiz_private.visible_slide(current_slide,phase),'slideCount',jsonb_array_length(s.deck->'slides'),
    'serverTime',clock_timestamp(),'openedAt',a.opened_at,'deadline',a.deadline,'attempt',a.id,'registrationOpen',s.registration_open,
    'standings',case when ishost and s.owner_id=uid then quiz_private.standings(s.id) else s.leaderboard end,
    'entryCount',(select count(*) from quiz_private.entries where session_id=s.id),
-   'answeredCount',(select count(distinct entry_id) from quiz_private.responses where attempt_id=a.id),
-   'roundSlides',case when a.whole_round then (select coalesce(jsonb_agg(quiz_private.clean_slide(x,phase='revealed')),'[]') from jsonb_array_elements(s.deck->'slides') x where ids ? (x->>'id')) else '[]'::jsonb end,
+   'answeredCount',(select count(*) from (select entry_id from quiz_private.responses where attempt_id=a.id group by entry_id having count(*)=jsonb_array_length(a.slide_ids)) complete),
+   'roundSlides',case when a.whole_round then (select coalesce(jsonb_agg(quiz_private.visible_slide(x,phase)),'[]') from jsonb_array_elements(s.deck->'slides') x where ids ? (x->>'id')) else '[]'::jsonb end,
    'myAnswers',coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'slide_id',r.slide_id,'answer',r.answer,'points',case when phase='revealed' then r.points else null end)) from quiz_private.responses r where r.entry_id=e.id and r.attempt_id=a.id),'[]'));
   if e.id is not null then result=result||jsonb_build_object('entry',jsonb_build_object('id',e.id,'name',e.name));end if;
-  if phase='revealed' then
+  if phase='revealed' or current_slide->>'kind'='preference' then
    score_rows=(select coalesce(jsonb_agg(jsonb_build_object('option',o,'total',coalesce((select sum(case when jsonb_typeof(r.answer)='array' then (r.answer->>o)::integer else case when r.answer::text::integer=o then 1 else 0 end end) from quiz_private.responses r where r.attempt_id=a.id and r.slide_id=current_slide->>'id'),0))),'[]') from generate_series(0,jsonb_array_length(current_slide->'options')-1) o);
    result=result||jsonb_build_object('results',score_rows);
   end if;
@@ -294,7 +322,7 @@ create function quiz_private.can_read_media(path text) returns boolean language 
  select (quiz_private.is_host() and split_part(path,'/',1)=auth.uid()::text) or exists(
  select 1 from quiz_private.sessions s where
  (exists(select 1 from quiz_private.entries e where e.session_id=s.id and e.user_id=auth.uid()) or exists(select 1 from quiz_private.viewers v where v.session_id=s.id and v.user_id=auth.uid()))
- and (s.deck->'slides'->s.slide_index->>'image'='media:'||path or exists(select 1 from quiz_private.attempts a, jsonb_array_elements(s.deck->'slides') slide where a.id=s.attempt_id and a.slide_ids ? (slide->>'id') and slide->>'image'='media:'||path)));
+ and (s.deck->'settings'->>'backgroundImage'='media:'||path or s.deck->'slides'->s.slide_index->>'backgroundImage'='media:'||path or s.deck->'slides'->s.slide_index->>'image'='media:'||path or exists(select 1 from quiz_private.attempts a, jsonb_array_elements(s.deck->'slides') slide where a.id=s.attempt_id and a.slide_ids ? (slide->>'id') and (slide->>'image'='media:'||path or slide->>'backgroundImage'='media:'||path))));
 $$;
 revoke execute on function quiz_private.can_read_media(text) from public,anon;
 grant execute on function quiz_private.can_read_media(text) to authenticated;

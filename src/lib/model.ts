@@ -7,6 +7,8 @@ export const kinds = [
   "question",
   "preference",
   "leaderboard",
+  "join",
+  "map",
 ] as const;
 export type SlideKind = (typeof kinds)[number];
 export const slideSchema = z
@@ -25,16 +27,49 @@ export const slideSchema = z
     preferenceMode: z.enum(["single", "allocation"]),
     delivery: z.enum(["single", "round"]),
     theme: z.enum(["cream", "violet", "dark"]),
+    inheritBackground: z.boolean().optional(),
+    background: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .optional(),
+    backgroundImage: z.string().max(2000).optional(),
+    textColor: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .optional(),
+    accentColor: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .optional(),
+    font: z.enum(["sans", "serif"]).optional(),
+    titleSize: z.number().min(20).max(90).optional(),
+    bodySize: z.number().min(12).max(36).optional(),
+    padding: z.number().min(16).max(80).optional(),
+    align: z.enum(["left", "center"]).optional(),
+    imageLayout: z
+      .enum(["left", "right", "large", "fullscreen", "background"])
+      .optional(),
+    imageFit: z.enum(["contain", "cover"]).optional(),
+    brand: z.string().max(120).optional(),
+    footer: z.string().max(300).optional(),
+    showTimer: z.boolean().optional(),
+    mapCountries: z
+      .array(z.string().regex(/^\d{3}$/))
+      .max(12)
+      .optional(),
   })
   .superRefine((s, ctx) => {
-    if (["question", "preference"].includes(s.kind) && s.options.length < 2)
+    if (
+      ["question", "map", "preference"].includes(s.kind) &&
+      s.options.length < 2
+    )
       ctx.addIssue({
         code: "custom",
         message: "Add at least two answer options",
         path: ["options"],
       });
     if (
-      s.kind === "question" &&
+      ["question", "map"].includes(s.kind) &&
       (s.correct.length < 1 ||
         new Set(s.correct).size !== s.correct.length ||
         s.correct.some((i) => i >= s.options.length))
@@ -44,12 +79,32 @@ export const slideSchema = z
         message: "Select at least one correct answer",
         path: ["correct"],
       });
+    if (
+      s.kind === "map" &&
+      (!s.mapCountries ||
+        s.mapCountries.length !== s.options.length ||
+        new Set(s.mapCountries).size !== s.mapCountries.length)
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Choose a different country for each option",
+        path: ["mapCountries"],
+      });
   });
 export type Slide = z.infer<typeof slideSchema>;
 export type PublicSlide = Omit<Slide, "correct" | "notes"> & {
   correct?: number[];
 };
+export type PresentationSettings = {
+  background?: string;
+  backgroundImage?: string;
+  textColor?: string;
+  accentColor?: string;
+  font?: "sans" | "serif";
+  brand?: string;
+};
 export type Deck = {
+  settings?: PresentationSettings;
   id: string;
   title: string;
   slides: Slide[];
@@ -85,9 +140,10 @@ export type SessionState = {
   code: string;
   mode: "team" | "solo";
   status: "lobby" | "live" | "finished";
-  phase: "ready" | "answering" | "closed" | "revealed";
+  phase: "ready" | "countdown" | "answering" | "closed" | "revealed";
   index: number;
   slide: PublicSlide;
+  settings?: PresentationSettings;
   slides?: Slide[];
   roundSlides: PublicSlide[];
   slideCount: number;
@@ -112,20 +168,28 @@ export function newSlide(kind: SlideKind = "question"): Slide {
     id: crypto.randomUUID(),
     kind,
     title:
-      kind === "question"
-        ? "Your next question"
-        : kind === "leaderboard"
-          ? "The standings"
-          : kind === "round"
-            ? "A new round"
-            : kind === "preference"
-              ? "Which was your favourite coffee?"
-              : "Something worth sharing",
+      kind === "join"
+        ? "Join the game"
+        : kind === "map"
+          ? "Find Honduras"
+          : kind === "question"
+            ? "Your next question"
+            : kind === "leaderboard"
+              ? "The standings"
+              : kind === "round"
+                ? "A new round"
+                : kind === "preference"
+                  ? "Which was your favourite coffee?"
+                  : "Something worth sharing",
     body: "",
     notes: "",
     image: "",
     segment: "Round 1",
-    options: ["Option A", "Option B", "Option C", "Option D"],
+    options:
+      kind === "map"
+        ? ["A", "B", "C", "D"]
+        : ["Option A", "Option B", "Option C", "Option D"],
+    ...(kind === "map" ? { mapCountries: ["340", "320", "222", "484"] } : {}),
     correct: [0],
     duration: 30,
     scoring: "speed",
