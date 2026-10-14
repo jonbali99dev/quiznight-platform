@@ -3,6 +3,7 @@ import { CheckCircle2 } from "lucide-react";
 import type { PublicSlide, Standing } from "@/lib/model";
 import { CountryMap, countryName } from "./country-map";
 import { Media } from "./media";
+import { TeamAvatar } from "./team-avatar";
 
 export function PhoneQuestion({
   slide,
@@ -55,6 +56,7 @@ export function PhoneStandings({ standings }: { standings: Standing[] }) {
     <ol className="phone-rankings">
       {standings.map((team) => (
         <li key={team.id} value={team.rank}>
+          <TeamAvatar avatar={team.avatar} />
           <strong>{team.name}</strong>
           <span>{team.score.toLocaleString()} pts</span>
         </li>

@@ -55,6 +55,16 @@ create index adjustments_entry_idx on quiz_private.adjustments(entry_id);
 create index decks_owner_idx on quiz_private.decks(owner_id);
 create index sessions_owner_idx on quiz_private.sessions(owner_id);
 
+alter table quiz_private.sessions add column auto_flow boolean not null default false;
+alter table quiz_private.entries add column avatar text not null default 'face-01' check(avatar ~ '^face-(0[1-9]|1[0-9]|2[0-4])$');
+alter table quiz_private.entries add column active boolean not null default true;
+alter table quiz_private.entries add column recovery_token uuid;
+alter table quiz_private.entries add column recovery_expires_at timestamptz;
+create unique index entries_recovery_idx on quiz_private.entries(recovery_token) where recovery_token is not null;
+alter table quiz_private.attempts add column eligible_entries uuid[];
+alter table quiz_private.attempts add column auto_flow boolean not null default false;
+alter table quiz_private.attempts add column closed_at timestamptz;
+
 alter table quiz_private.host_emails enable row level security;
 alter table quiz_private.decks enable row level security;
 alter table quiz_private.sessions enable row level security;
@@ -74,14 +84,11 @@ create function quiz_private.clean_slide(s jsonb, reveal boolean default false) 
  select case when reveal then s-'notes' else s-'notes'-'correct' end;
 $$;
 create function quiz_private.standings(sid uuid) returns jsonb language sql stable set search_path='' as $$
- select coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'score',score,'rank',place) order by place,lower(name)),'[]')
- from (select e.id,e.name,
-  coalesce((select sum(r.points) from quiz_private.responses r join quiz_private.attempts a on a.id=r.attempt_id where r.entry_id=e.id and not a.voided),0)
-  +coalesce((select sum(ad.points) from quiz_private.adjustments ad where ad.entry_id=e.id),0) as score,
-  rank() over(order by (
-   coalesce((select sum(r.points) from quiz_private.responses r join quiz_private.attempts a on a.id=r.attempt_id where r.entry_id=e.id and not a.voided),0)
-   +coalesce((select sum(ad.points) from quiz_private.adjustments ad where ad.entry_id=e.id),0)) desc) as place
- from quiz_private.entries e where e.session_id=sid) totals;
+ with scores as (select r.entry_id,sum(r.points) points from quiz_private.responses r join quiz_private.attempts a on a.id=r.attempt_id where a.session_id=sid and not a.voided group by r.entry_id),
+ adjustments as (select ad.entry_id,sum(ad.points) points from quiz_private.adjustments ad join quiz_private.entries e on e.id=ad.entry_id where e.session_id=sid group by ad.entry_id),
+ totals as (select e.id,e.name,e.avatar,coalesce(sc.points,0)+coalesce(ad.points,0) score from quiz_private.entries e left join scores sc on sc.entry_id=e.id left join adjustments ad on ad.entry_id=e.id where e.session_id=sid),
+ ranked as (select *,rank() over(order by score desc) place from totals)
+ select coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'score',score,'rank',place,'avatar',avatar) order by place,lower(name)),'[]') from ranked;
 $$;
 create function quiz_private.published_standings(p_session_id uuid,p_previous jsonb) returns jsonb language sql stable set search_path='' as $$
  select coalesce(jsonb_agg(curr.value || jsonb_build_object(
@@ -151,6 +158,7 @@ declare uid uuid=auth.uid(); ishost boolean=quiz_private.is_host(); s quiz_priva
  e quiz_private.entries; a quiz_private.attempts; response_record quiz_private.responses; slide jsonb; current_slide jsonb; result jsonb; ids jsonb;
  submitted jsonb; points integer=0; elapsed integer; i integer; n integer; allocation_value numeric; total numeric=0; phase text;
  arrival timestamptz=clock_timestamp(); sid uuid; existing jsonb; nextindex integer; deckinput jsonb; score_rows jsonb;
+ expected integer; answered integer; completed_at timestamptz; closing_at timestamptz; transition_at timestamptz; closing_reason text;
 begin
  if uid is null then raise exception 'Join or sign in before continuing' using errcode='42501';end if;
  if payload is null then payload='{}';end if;
@@ -183,10 +191,19 @@ begin
   if length(trim(coalesce(payload->>'title',''))) not between 1 and 160 or payload->>'mode' not in ('team','solo') then raise exception 'Choose an event name and competition format';end if;
   loop
    begin
-    insert into quiz_private.sessions(owner_id,title,code,mode,deck) values(uid,trim(payload->>'title'),upper(substr(replace(gen_random_uuid()::text,'-',''),1,6)),payload->>'mode',jsonb_build_object('title',d.title,'slides',d.slides,'settings',d.settings)) returning * into s;exit;
+    insert into quiz_private.sessions(owner_id,title,code,mode,deck,auto_flow) values(uid,trim(payload->>'title'),upper(substr(replace(gen_random_uuid()::text,'-',''),1,6)),payload->>'mode',jsonb_build_object('title',d.title,'slides',d.slides,'settings',d.settings),coalesce((payload->>'autoFlow')::boolean,false)) returning * into s;exit;
    exception when unique_violation then null;end;
   end loop;
   return jsonb_build_object('id',s.id,'code',s.code);
+ elsif action='recover' then
+  select * into s from quiz_private.sessions where code=upper(trim(payload->>'code')) for update;
+  if not found then raise exception 'Recovery link is invalid or expired';end if;
+  select * into e from quiz_private.entries where session_id=s.id and recovery_token=(payload->>'token')::uuid and recovery_expires_at>clock_timestamp() for update;
+  if not found then raise exception 'Recovery link is invalid or expired';end if;
+  if exists(select 1 from quiz_private.entries other where other.session_id=s.id and other.user_id=uid and other.id<>e.id) then raise exception 'This device already belongs to another team. Use a different browser profile.';end if;
+  update quiz_private.entries set user_id=uid,recovery_token=null,recovery_expires_at=null where id=e.id;
+  perform quiz_private.notify(s.id);
+  return jsonb_build_object('id',s.id);
  elsif action='join' then
   select * into s from quiz_private.sessions where code=upper(trim(payload->>'code')) for share;
   if not found then raise exception 'That event code was not found';end if;
@@ -197,9 +214,10 @@ begin
   if jsonb_typeof(payload->'players') is distinct from 'array' or jsonb_array_length(payload->'players')>12 then raise exception 'Use up to 12 player names';end if;
   if exists(select 1 from jsonb_array_elements_text(payload->'players') p where length(trim(p)) not between 1 and 60) then raise exception 'Player names must be 1 to 60 characters';end if;
   if s.mode='team' and jsonb_array_length(payload->'players')=0 then raise exception 'Add your player names';end if;
-  begin insert into quiz_private.entries(session_id,user_id,name,players) values(s.id,uid,trim(payload->>'name'),payload->'players') returning * into e;
+  if coalesce(payload->>'avatar','face-01') !~ '^face-(0[1-9]|1[0-9]|2[0-4])$' then raise exception 'Choose an available avatar';end if;
+  begin insert into quiz_private.entries(session_id,user_id,name,players,avatar) values(s.id,uid,trim(payload->>'name'),payload->'players',coalesce(payload->>'avatar','face-01')) returning * into e;
   exception when unique_violation then raise exception 'That name is already taken. Choose another.';end;
-  perform quiz_private.notify(s.id);return jsonb_build_object('id',s.id,'entry',e.id);
+  return jsonb_build_object('id',s.id,'entry',e.id);
  end if;
 
  sid=(payload->>'id')::uuid;
@@ -211,13 +229,39 @@ begin
  select * into e from quiz_private.entries where session_id=s.id and user_id=uid;
  phase=case when s.phase='revealing' and clock_timestamp()>=s.reveal_at then 'revealed' when s.phase='answering' and clock_timestamp()>=a.deadline then 'closed' when s.phase='answering' and clock_timestamp()<a.opened_at then 'countdown' else s.phase end;
  if action in ('host_action','export','adjust') and (not ishost or s.owner_id<>uid) then raise exception 'Only this event’s host can do that' using errcode='42501';end if;
+ if action in ('state','pulse') and not (ishost and s.owner_id=uid) and e.id is null and coalesce(payload->>'token','')<>s.display_token::text then raise exception 'Join this event first. If your team moved devices, use the new device.' using errcode='42501';end if;
+ expected=coalesce(cardinality(a.eligible_entries),(select count(*)::integer from quiz_private.entries where session_id=s.id));
+ select count(*)::integer,max(done.at) into answered,completed_at from (
+  select r.entry_id,max(r.received_at) at from quiz_private.responses r where r.attempt_id=a.id and (a.eligible_entries is null or r.entry_id=any(a.eligible_entries)) group by r.entry_id having count(*)=jsonb_array_length(a.slide_ids)
+ ) done;
+ if a.auto_flow and not a.voided and s.status='live' and current_slide->>'kind' in ('question','map','preference') then
+  closing_at=least(a.deadline,a.closed_at,case when expected>0 and answered>=expected then completed_at end);
+  closing_reason=case when expected>0 and answered>=expected and closing_at=completed_at then 'all' when closing_at=a.closed_at then 'host' else 'time' end;
+  if clock_timestamp()<a.opened_at then phase='countdown';transition_at=a.opened_at;
+  elsif clock_timestamp()<closing_at then phase='answering';transition_at=closing_at;
+  elsif clock_timestamp()<closing_at+interval '2 seconds' then phase='celebrating';transition_at=closing_at+interval '2 seconds';
+  elsif current_slide->>'kind'='preference' then phase='closed';
+  elsif clock_timestamp()<closing_at+interval '5 seconds' then phase='revealing';transition_at=closing_at+interval '5 seconds';
+  else phase='revealed';end if;
+ end if;
 
+ if action='pulse' then
+  return jsonb_build_object('phase',phase,'index',s.slide_index,'attempt',a.id,'serverTime',clock_timestamp(),'transitionAt',transition_at,'deadline',a.deadline,'revealAt',case when a.auto_flow and closing_at is not null then closing_at+interval '5 seconds' else s.reveal_at end,'closeReason',closing_reason,'answeredCount',answered,'expectedCount',expected,'entryCount',(select count(*) from quiz_private.entries where session_id=s.id));
+ end if;
  if action='host_action' then
   if s.status='finished' then raise exception 'This event is finished';end if;
   case payload->>'command'
+  when 'recover_entry' then
+   update quiz_private.entries set recovery_token=gen_random_uuid(),recovery_expires_at=clock_timestamp()+interval '10 minutes' where id=(payload->>'entryId')::uuid and session_id=s.id returning * into e;
+   if not found then raise exception 'Team not found';end if;
+   return jsonb_build_object('token',e.recovery_token);
+  when 'entry_active' then
+   update quiz_private.entries set active=(payload->>'active')::boolean where id=(payload->>'entryId')::uuid and session_id=s.id returning * into e;
+   if not found then raise exception 'Team not found';end if;
+   if not e.active and a.eligible_entries is not null and phase in ('answering','countdown') then update quiz_private.attempts set eligible_entries=array_remove(eligible_entries,e.id) where id=a.id;end if;
   when 'registration' then update quiz_private.sessions set registration_open=(payload->>'open')::boolean where id=s.id;
   when 'begin' then
-   if phase in ('answering','countdown','revealing') then raise exception 'A question or reveal is already running';end if;
+   if phase in ('answering','countdown','celebrating','revealing') then raise exception 'A question or reveal is already running';end if;
    if current_slide->>'kind' not in ('question','map','preference') then raise exception 'Choose a question or vote first';end if;
    ids=jsonb_build_array(current_slide->>'id');
    if current_slide->>'kind' in ('question','map') and current_slide->>'delivery'='round' then
@@ -230,10 +274,11 @@ begin
    end if;
    if exists(select 1 from quiz_private.attempts p where p.session_id=s.id and not p.voided and exists(select 1 from jsonb_array_elements_text(p.slide_ids) x where ids ? x)) then raise exception 'This question was already run. Cancel its attempt before restarting.';end if;
    arrival=clock_timestamp()+case when current_slide->>'kind' in ('question','map') then interval '3 seconds' else interval '0 seconds' end;
-   insert into quiz_private.attempts(session_id,slide_ids,opened_at,deadline,whole_round) values(s.id,ids,arrival,arrival+make_interval(secs=>(current_slide->>'duration')::integer),current_slide->>'delivery'='round' and current_slide->>'kind' in ('question','map')) returning * into a;
+   insert into quiz_private.attempts(session_id,slide_ids,opened_at,deadline,whole_round,auto_flow,eligible_entries) values(s.id,ids,arrival,arrival+make_interval(secs=>(current_slide->>'duration')::integer),current_slide->>'delivery'='round' and current_slide->>'kind' in ('question','map'),s.auto_flow,case when s.auto_flow then array(select id from quiz_private.entries where session_id=s.id and active) end) returning * into a;
    update quiz_private.sessions set attempt_id=a.id,phase='answering',reveal_at=null,status='live' where id=s.id;
   when 'close' then
    if phase in ('revealing','revealed') then raise exception 'Results are already being revealed';end if;
+   update quiz_private.attempts set closed_at=coalesce(closed_at,clock_timestamp()) where id=a.id;
    update quiz_private.sessions set phase='closed' where id=s.id;
   when 'reveal' then
    if current_slide->>'kind' not in ('question','map','leaderboard') then raise exception 'Only scored quizzes and standings have a reveal';end if;
@@ -250,13 +295,13 @@ begin
    update quiz_private.attempts set voided=true where id=s.attempt_id;
    update quiz_private.sessions set attempt_id=null,phase='ready',reveal_at=null where id=s.id;
   when 'goto' then
-   if phase in ('answering','countdown','revealing') then raise exception 'Wait for the reveal or close/cancel the question before moving on';end if;
+   if phase in ('answering','countdown','celebrating','revealing') then raise exception 'Wait for the reveal or close/cancel the question before moving on';end if;
    nextindex=(payload->>'index')::integer;
    if nextindex is null or nextindex<0 or nextindex>=jsonb_array_length(s.deck->'slides') then raise exception 'Slide is outside this deck';end if;
    select * into a from quiz_private.attempts p where p.session_id=s.id and not p.voided and p.slide_ids ? (s.deck->'slides'->nextindex->>'id') order by opened_at desc limit 1;
    update quiz_private.sessions set slide_index=nextindex,phase=case when a.id is null then 'ready' else 'closed' end,reveal_at=null,attempt_id=a.id,status='live' where id=s.id;
   when 'finish' then
-   if phase in ('answering','countdown','revealing') then raise exception 'Wait for the reveal or close the current question before finishing';end if;
+   if phase in ('answering','countdown','celebrating','revealing') then raise exception 'Wait for the reveal or close the current question before finishing';end if;
    update quiz_private.sessions set status='finished',registration_open=false,phase='revealed',reveal_at=clock_timestamp(),leaderboard=quiz_private.published_standings(s.id,s.leaderboard) where id=s.id;
   else raise exception 'Unsupported host command';end case;
   perform quiz_private.notify(s.id);return jsonb_build_object('ok',true);
@@ -264,13 +309,14 @@ begin
   if (payload->>'points')::integer not between -100000 and 100000 or length(trim(coalesce(payload->>'reason',''))) not between 1 and 300 then raise exception 'Enter an adjustment and a reason';end if;
   if not exists(select 1 from quiz_private.entries where id=(payload->>'entryId')::uuid and session_id=s.id) then raise exception 'Competitor not found';end if;
   insert into quiz_private.adjustments(entry_id,points,reason,owner_id) values((payload->>'entryId')::uuid,(payload->>'points')::integer,trim(payload->>'reason'),uid);
-  perform quiz_private.notify(s.id);return '{}'::jsonb;
+  return '{}'::jsonb;
  elsif action='answer' then
   if e.id is null then raise exception 'Join this event before answering' using errcode='42501';end if;
   if a.id is null or a.id is distinct from (payload->>'attempt')::uuid or a.voided then raise exception 'This question is no longer accepting answers';end if;
   perform 1 from quiz_private.entries where id=e.id for update;
   select * into response_record from quiz_private.responses where attempt_id=a.id and entry_id=e.id and slide_id=payload->>'slideId';
   if found then return jsonb_build_object('accepted',true,'duplicate',true);end if;
+  if a.eligible_entries is not null and not(e.id=any(a.eligible_entries)) then raise exception 'You will join from the next question';end if;
   if s.status<>'live' or phase<>'answering' or arrival<a.opened_at or arrival>=a.deadline then raise exception 'The answering window has closed';end if;
   if not a.slide_ids ? (payload->>'slideId') then raise exception 'This question is not open';end if;
   select value into slide from jsonb_array_elements(s.deck->'slides') where value->>'id'=payload->>'slideId';
@@ -290,7 +336,7 @@ begin
    end if;
   end if;
   insert into quiz_private.responses(attempt_id,entry_id,slide_id,answer,points,elapsed_ms,received_at) values(a.id,e.id,payload->>'slideId',submitted,points,elapsed,arrival);
-  perform quiz_private.notify(s.id);return jsonb_build_object('accepted',true);
+  return jsonb_build_object('accepted',true);
  elsif action='export' then
   return jsonb_build_object('standings',quiz_private.standings(s.id),'entries',coalesce((select jsonb_agg(to_jsonb(x)) from (select id,name,players from quiz_private.entries where session_id=s.id) x),'[]'),
    'responses',coalesce((select jsonb_agg(to_jsonb(x)) from (select r.*,en.name,at.voided from quiz_private.responses r join quiz_private.entries en on en.id=r.entry_id join quiz_private.attempts at on at.id=r.attempt_id where en.session_id=s.id) x),'[]'),
@@ -303,20 +349,20 @@ begin
   ids=coalesce(a.slide_ids,'[]');
   result=jsonb_build_object('id',s.id,'title',s.title,'code',s.code,'mode',s.mode,'status',s.status,'phase',phase,'index',s.slide_index,
    'settings',coalesce(s.deck->'settings','{}'),'slide',quiz_private.visible_slide(current_slide,phase),'slideCount',jsonb_array_length(s.deck->'slides'),
-   'serverTime',clock_timestamp(),'openedAt',a.opened_at,'deadline',a.deadline,'revealAt',s.reveal_at,'attempt',a.id,'registrationOpen',s.registration_open,
+   'serverTime',clock_timestamp(),'openedAt',a.opened_at,'deadline',a.deadline,'autoFlow',a.auto_flow,'expectedCount',expected,'closeReason',closing_reason,'transitionAt',transition_at,'revealAt',case when a.auto_flow and closing_at is not null then closing_at+interval '5 seconds' else s.reveal_at end,'attempt',a.id,'registrationOpen',s.registration_open,
    'standings',case when ishost and s.owner_id=uid then quiz_private.standings(s.id) else s.leaderboard end,
    'entryCount',(select count(*) from quiz_private.entries where session_id=s.id),
-   'answeredCount',(select count(*) from (select entry_id from quiz_private.responses where attempt_id=a.id group by entry_id having count(*)=jsonb_array_length(a.slide_ids)) complete),
+   'answeredCount',answered,
    'roundSlides',case when a.whole_round then (select coalesce(jsonb_agg(quiz_private.visible_slide(x,phase)),'[]') from jsonb_array_elements(s.deck->'slides') x where ids ? (x->>'id')) else '[]'::jsonb end,
    'myAnswers',coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'slide_id',r.slide_id,'answer',r.answer,'points',case when phase='revealed' then r.points else null end)) from quiz_private.responses r where r.entry_id=e.id and r.attempt_id=a.id),'[]'));
-  if e.id is not null then result=result||jsonb_build_object('entry',jsonb_build_object('id',e.id,'name',e.name));end if;
+  if e.id is not null then result=result||jsonb_build_object('entry',jsonb_build_object('id',e.id,'name',e.name,'avatar',e.avatar,'eligible',a.eligible_entries is null or e.id=any(a.eligible_entries)));end if;
   if phase in ('revealing','revealed') or current_slide->>'kind'='preference' then
    score_rows=(select coalesce(jsonb_agg(jsonb_build_object('option',o,'total',coalesce((select sum(case when jsonb_typeof(r.answer)='array' then (r.answer->>o)::integer else case when r.answer::text::integer=o then 1 else 0 end end) from quiz_private.responses r where r.attempt_id=a.id and r.slide_id=current_slide->>'id'),0))),'[]') from generate_series(0,jsonb_array_length(current_slide->'options')-1) o);
    result=result||jsonb_build_object('results',score_rows);
   end if;
-  if ishost and s.owner_id=uid then result=result||jsonb_build_object('publishedStandings',s.leaderboard,'slides',s.deck->'slides','displayToken',s.display_token,
-   'entries',coalesce((select jsonb_agg(jsonb_build_object('id',id,'name',name,'players',players)) from quiz_private.entries where session_id=s.id),'[]'),
-   'responses',coalesce((select jsonb_agg(to_jsonb(x)) from (select r.id,r.entry_id,r.slide_id,r.answer,r.points,r.elapsed_ms,en.name from quiz_private.responses r join quiz_private.entries en on en.id=r.entry_id where r.attempt_id=a.id) x),'[]'));
+  if ishost and s.owner_id=uid then result=result||jsonb_build_object('publishedStandings',s.leaderboard,'displayToken',s.display_token,
+   'entries',coalesce((select jsonb_agg(jsonb_build_object('id',id,'name',name,'players',players,'avatar',avatar,'active',active)) from quiz_private.entries where session_id=s.id),'[]'),
+   'responses',coalesce((select jsonb_agg(to_jsonb(x)) from (select r.id,r.entry_id,r.slide_id,r.answer,r.points,r.elapsed_ms,en.name from quiz_private.responses r join quiz_private.entries en on en.id=r.entry_id where r.attempt_id=a.id) x),'[]')) || case when coalesce((payload->>'compact')::boolean,false) then '{}'::jsonb else jsonb_build_object('slides',s.deck->'slides') end;
   end if;
   return result;
  end if;

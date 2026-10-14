@@ -132,6 +132,7 @@ export type Standing = {
   previousScore?: number;
   previousRank?: number;
   colorIndex?: number;
+  avatar?: string;
 };
 export type ResponseRecord = {
   id: string;
@@ -149,7 +150,13 @@ export type SessionState = {
   mode: "team" | "solo";
   status: "lobby" | "live" | "finished";
   phase:
-    "ready" | "countdown" | "answering" | "closed" | "revealing" | "revealed";
+    | "ready"
+    | "countdown"
+    | "answering"
+    | "celebrating"
+    | "closed"
+    | "revealing"
+    | "revealed";
   index: number;
   slide: PublicSlide;
   settings?: PresentationSettings;
@@ -164,11 +171,21 @@ export type SessionState = {
   registrationOpen: boolean;
   standings: Standing[];
   publishedStandings?: Standing[];
-  entries?: { id: string; name: string; players: string[] }[];
+  entries?: {
+    id: string;
+    name: string;
+    players: string[];
+    avatar?: string;
+    active?: boolean;
+  }[];
+  expectedCount?: number;
+  closeReason?: "all" | "time" | "host";
+  transitionAt?: string | null;
+  autoFlow?: boolean;
   responses?: ResponseRecord[];
   answeredCount: number;
   entryCount: number;
-  entry?: { id: string; name: string };
+  entry?: { id: string; name: string; avatar?: string; eligible?: boolean };
   myAnswers: ResponseRecord[];
   results?: { option: number; total: number }[];
   displayToken?: string;

@@ -85,6 +85,7 @@ export function Studio() {
         deckId: launch.id,
         title: eventName || launch.title,
         mode,
+        autoFlow: true,
       });
       window.location.href = `/host/${s.id}`;
     });

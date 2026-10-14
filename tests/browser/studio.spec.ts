@@ -314,6 +314,9 @@ test("preview keeps every slide at 16:9 and hides choices until its countdown fi
     .selectOption("question");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await dialog
+    .getByRole("checkbox", { name: "Automatic close and reveal" })
+    .uncheck();
   await expect(dialog.locator(".answer-column")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Play", exact: true }).click();
   await expect(dialog.locator(".slide-clock")).toHaveText("3");
@@ -603,6 +606,9 @@ test("venue map fills the slide, uses dots and reveals country names", async ({
   await expect(page.locator(".editor-canvas .map-labels")).toHaveCount(0);
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await dialog
+    .getByRole("checkbox", { name: "Automatic close and reveal" })
+    .uncheck();
   await dialog.getByRole("button", { name: "Play", exact: true }).click();
   await expect(dialog.locator(".map-dot")).toHaveCount(4, { timeout: 5000 });
   await dialog.getByRole("button", { name: "Reveal", exact: true }).click();
@@ -633,6 +639,9 @@ test("join preview centres its QR, code and address", async ({ page }) => {
     .fill("");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await dialog
+    .getByRole("checkbox", { name: "Automatic close and reveal" })
+    .uncheck();
   const frame = await dialog.locator(".slide-frame").boundingBox();
   for (const selector of [".join-qr", ".slide-join strong", ".slide-join p"]) {
     const box = await dialog.locator(selector).boundingBox();
@@ -798,6 +807,9 @@ test("leaderboard animation settles on the actual names, ranks and scores", asyn
     .fill("");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await dialog
+    .getByRole("checkbox", { name: "Automatic close and reveal" })
+    .uncheck();
   await dialog
     .getByRole("button", { name: "Reveal standings", exact: true })
     .click();
@@ -1074,6 +1086,9 @@ test("quiz and standings reveals animate during natural playback", async ({
     .selectOption("question");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await dialog
+    .getByRole("checkbox", { name: "Automatic close and reveal" })
+    .uncheck();
   await dialog.getByRole("button", { name: "Play", exact: true }).click();
   await expect(dialog.locator(".answer-column")).toHaveCount(4, {
     timeout: 5000,
@@ -1311,4 +1326,96 @@ test("Studio removes the redundant header bar and placeholder brand symbol", asy
   await expect(
     page.getByRole("button", { name: "Host settings", exact: true }),
   ).toHaveCount(0);
+});
+
+test("automatic preview marks everyones vote before tally and correct answer", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("question");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await dialog.getByRole("button", { name: "Play", exact: true }).click();
+  const answer = dialog.locator(".preview-phone .phone-options button").first();
+  await expect(answer).toBeEnabled({ timeout: 6000 });
+  await answer.click();
+  await expect(
+    dialog.getByText("Everyone’s voted!", { exact: true }),
+  ).toBeVisible();
+  await expect(dialog.locator(".results-marker")).toHaveCSS("opacity", "1");
+  await expect(dialog.locator(".correct-mark svg")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/everyones-voted.png" });
+  await expect(dialog.locator(".bar-fill")).toHaveCount(4, { timeout: 4000 });
+  await expect(dialog.locator(".correct-mark svg")).toHaveCount(0);
+  await expect(
+    dialog.getByRole("heading", { name: "Correct!", exact: true }),
+  ).toBeVisible({ timeout: 5000 });
+});
+
+test("replacement phone redeems recovery privately and uses lightweight progress checks", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-player", JSON.stringify(s)),
+    session,
+  );
+  let states = 0,
+    pulses = 0,
+    recoveries = 0;
+  const recovery = "00000000-0000-4000-8000-000000009999";
+  const s = liveState("answering");
+  s.autoFlow = true;
+  s.expectedCount = 2;
+  s.entryCount = 2;
+  s.entry = { id: "entry-one", name: "Recovered Beans", avatar: "face-07" };
+  s.deadline = new Date(Date.now() + 60000).toISOString();
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "recover") {
+      recoveries++;
+      expect(payload.token).toBe(recovery);
+      return r.fulfill({ json: { id: deck.id } });
+    }
+    if (action === "pulse") {
+      pulses++;
+      return r.fulfill({
+        json: {
+          phase: s.phase,
+          index: s.index,
+          attempt: s.attempt,
+          expectedCount: 2,
+          entryCount: 2,
+          answeredCount: 0,
+          serverTime: new Date().toISOString(),
+          deadline: s.deadline,
+        },
+      });
+    }
+    if (action === "state") {
+      states++;
+      return r.fulfill({ json: s });
+    }
+    throw new Error(`Unexpected action ${action}`);
+  });
+  await page.goto(`/join?code=ABC123&recovery=${recovery}`);
+  await expect(page).not.toHaveURL(/recovery=/);
+  await expect(page.getByText(/Move your team to this phone/)).toBeVisible();
+  await page
+    .getByRole("button", { name: "Move team to this phone", exact: true })
+    .click();
+  await expect(page.locator(".phone-team strong")).toHaveText(
+    "Recovered Beans",
+  );
+  await expect(page.locator(".phone-team img")).toHaveAttribute(
+    "src",
+    "/avatars/face-07.svg",
+  );
+  await expect.poll(() => pulses, { timeout: 6000 }).toBeGreaterThanOrEqual(2);
+  expect(states).toBe(1);
+  expect(recoveries).toBe(1);
 });

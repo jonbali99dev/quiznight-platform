@@ -19,4 +19,5 @@ run_sql() { docker exec -i "$container" psql -X -U postgres -v ON_ERROR_STOP=1 -
 run_sql tests/local-supabase.sql
 for migration in supabase/migrations/*.sql; do run_sql "$migration"; done
 run_sql tests/database.sql
+run_sql tests/live-flow.sql
 printf 'Isolated database migration and RPC checks passed.\n'

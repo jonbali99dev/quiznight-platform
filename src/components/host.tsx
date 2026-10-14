@@ -18,6 +18,9 @@ import { useSession } from "@/lib/use-session";
 import { SlideView } from "./slide-view";
 import { isFreshLeaderboardReveal } from "@/lib/chart-style";
 import { Brand, Countdown, Modal, Notice } from "./ui";
+import { TeamRoster } from "./team-roster";
+import { ResultsMarker, ResponseCounter } from "./live-progress";
+import { TeamAvatar } from "./team-avatar";
 import type { Standing } from "@/lib/model";
 function download(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -163,7 +166,7 @@ export function Host({ id }: { id: string }) {
         <Notice>{error || connectionError}</Notice>
       )}
       <div className="host-layout">
-        <main>
+        <main data-motion={s.settings?.motion}>
           <div className="canvas-heading">
             <span>
               SLIDE {s.index + 1} / {s.slideCount}
@@ -187,14 +190,22 @@ export function Host({ id }: { id: string }) {
             }
             resultsVisible={["revealing", "revealed"].includes(s.phase)}
             results={s.results}
+            responseCounter={
+              s.phase === "answering" ? (
+                <ResponseCounter state={s} />
+              ) : undefined
+            }
           />
+          <ResultsMarker state={s} />
           <div className="host-controls">
             <button
               className="button secondary"
               disabled={
                 busy ||
                 s.index === 0 ||
-                ["answering", "countdown", "revealing"].includes(s.phase) ||
+                ["answering", "countdown", "celebrating", "revealing"].includes(
+                  s.phase,
+                ) ||
                 finished
               }
               onClick={() => void command("goto", { index: s.index - 1 })}
@@ -253,6 +264,7 @@ export function Host({ id }: { id: string }) {
                       busy ||
                       s.phase === "revealed" ||
                       s.phase === "revealing" ||
+                      s.phase === "celebrating" ||
                       (slide.kind !== "leaderboard" && !s.attempt)
                     }
                     onClick={() => void command("reveal")}
@@ -271,7 +283,9 @@ export function Host({ id }: { id: string }) {
               disabled={
                 busy ||
                 nextIndex >= s.slideCount ||
-                ["answering", "countdown", "revealing"].includes(s.phase) ||
+                ["answering", "countdown", "celebrating", "revealing"].includes(
+                  s.phase,
+                ) ||
                 finished
               }
               onClick={() => void command("goto", { index: nextIndex })}
@@ -306,8 +320,12 @@ export function Host({ id }: { id: string }) {
                 key={item.id}
                 className={i === s.index ? "active" : ""}
                 disabled={
-                  ["answering", "countdown", "revealing"].includes(s.phase) ||
-                  finished
+                  [
+                    "answering",
+                    "countdown",
+                    "celebrating",
+                    "revealing",
+                  ].includes(s.phase) || finished
                 }
                 onClick={() => void command("goto", { index: i })}
               >
@@ -376,8 +394,7 @@ export function Host({ id }: { id: string }) {
               <span>{s.mode === "team" ? "teams" : "competitors"}</span>
             </div>
             <div>
-              <strong>{s.answeredCount}</strong>
-              <span>answered this window</span>
+              <ResponseCounter state={s} />
             </div>
             {s.roundSlides.length > 1 && (
               <p>
@@ -401,7 +418,10 @@ export function Host({ id }: { id: string }) {
                 }}
               >
                 <span>{row.rank}</span>
-                <strong>{row.name}</strong>
+                <strong>
+                  <TeamAvatar avatar={row.avatar} />
+                  {row.name}
+                </strong>
                 <b>{row.score.toLocaleString()}</b>
               </button>
             ))}
@@ -413,22 +433,15 @@ export function Host({ id }: { id: string }) {
               update at the next reveal.
             </p>
           </section>
-          <details className="roster">
-            <summary>Player rosters</summary>
-            {s.entries?.map((e) => (
-              <p key={e.id}>
-                <strong>{e.name}</strong>
-                <br />
-                {e.players.join(", ") || "Solo competitor"}
-              </p>
-            ))}
-          </details>
+          <TeamRoster state={s} refresh={refresh} />
           <button
             className="button dark wide"
             disabled={
               finished ||
               busy ||
-              ["answering", "countdown", "revealing"].includes(s.phase)
+              ["answering", "countdown", "celebrating", "revealing"].includes(
+                s.phase,
+              )
             }
             onClick={() => {
               if (confirm("Finish this night and publish final standings?"))

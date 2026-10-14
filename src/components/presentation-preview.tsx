@@ -4,6 +4,7 @@ import type { Deck, SessionState, Slide, Standing } from "@/lib/model";
 import { SlideView } from "./slide-view";
 import { Brand, Modal } from "./ui";
 import { PreviewPhone, type PreviewAnswer } from "./preview-phone";
+import { ResultsMarker, ResponseCounter } from "./live-progress";
 export function PresentationPreview({
   deck,
   initialIndex,
@@ -13,6 +14,10 @@ export function PresentationPreview({
   initialIndex: number;
   onClose: () => void;
 }) {
+  const [closeReason, setCloseReason] = useState<"all" | "time" | "host">(
+    "time",
+  );
+  const [automatic, setAutomatic] = useState(true);
   const [index, setIndex] = useState(initialIndex),
     [phase, setPhase] = useState<SessionState["phase"]>("ready"),
     [count, setCount] = useState(3),
@@ -60,6 +65,13 @@ export function PresentationPreview({
           setAnsweringStartedAt(started);
           setPhase("answering");
           setPhaseEndsAt(started + slide.duration * 1000);
+        } else if (automatic && phase === "answering" && scored) {
+          setCloseReason("time");
+          setPhase("celebrating");
+          setPhaseEndsAt(Date.now() + 2000);
+        } else if (phase === "celebrating") {
+          setPhase("revealing");
+          setPhaseEndsAt(Date.now() + 3000);
         } else {
           setPhase(phase === "revealing" ? "revealed" : "closed");
           setPhaseEndsAt(null);
@@ -69,7 +81,7 @@ export function PresentationPreview({
     tick();
     const timer = setInterval(tick, 100);
     return () => clearInterval(timer);
-  }, [phase, phaseEndsAt, slide.duration]);
+  }, [phase, phaseEndsAt, slide.duration, automatic, scored]);
   function submit(answerSlide: Slide, answer: number | number[]) {
     if (phase !== "answering") return;
     setAnswers((saved) =>
@@ -106,8 +118,24 @@ export function PresentationPreview({
       phoneSlides.push(next);
     }
   }
+  const completedPreview = phoneSlides.every((s) => Boolean(answers[s.id]));
+  useEffect(() => {
+    if (automatic && scored && phase === "answering" && completedPreview) {
+      setCloseReason("all");
+      setPhase("celebrating");
+      setPhaseEndsAt(Date.now() + 2000);
+    }
+  }, [automatic, scored, phase, completedPreview]);
   return (
     <Modal title="Presentation preview" onClose={onClose}>
+      <label className="checkbox preview-examples">
+        <input
+          type="checkbox"
+          checked={automatic}
+          onChange={(e) => setAutomatic(e.target.checked)}
+        />
+        Automatic close and reveal
+      </label>
       <label className="checkbox preview-examples">
         <input
           type="checkbox"
@@ -120,6 +148,9 @@ export function PresentationPreview({
         <section className="preview-venue">
           <h3>Venue screen</h3>
           <div className="preview-stage" ref={stage}>
+            <ResultsMarker
+              state={{ phase, closeReason, slide, settings: deck.settings }}
+            />
             <SlideView
               key={`${slide.id}:${replay}`}
               slide={slide}
@@ -131,6 +162,18 @@ export function PresentationPreview({
               revealed={phase === "revealed"}
               resultsVisible={["revealing", "revealed"].includes(phase)}
               results={results}
+              responseCounter={
+                scored && phase === "answering" ? (
+                  <ResponseCounter
+                    state={{
+                      answeredCount: completedPreview ? 1 : 0,
+                      entryCount: 1,
+                      mode: "team",
+                      settings: deck.settings,
+                    }}
+                  />
+                ) : undefined
+              }
               standings={
                 leaderboard && phase === "revealed" ? shownStandings : []
               }
@@ -180,7 +223,7 @@ export function PresentationPreview({
         {(scored || leaderboard || voting) && (
           <button
             className="button primary"
-            disabled={phase === "countdown" || phase === "revealing"}
+            disabled={["countdown", "celebrating", "revealing"].includes(phase)}
             onClick={() => {
               if (phase === "revealed") setReplay((n) => n + 1);
               if (leaderboard) {
@@ -224,8 +267,9 @@ export function PresentationPreview({
                 setPhaseEndsAt(Date.now() + 3000);
               } else {
                 setCount(3);
-                setPhase("revealing");
-                setPhaseEndsAt(Date.now() + 3000);
+                setCloseReason("host");
+                setPhase(automatic ? "celebrating" : "revealing");
+                setPhaseEndsAt(Date.now() + (automatic ? 2000 : 3000));
               }
             }}
           >
