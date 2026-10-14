@@ -66,6 +66,45 @@ test("private library and editor preserve typing, autosave and slide ordering", 
   ).toHaveText("07");
   await page.screenshot({ path: "test-results/editor.png", fullPage: true });
 });
+test("overflow warning stays clear on a new deck and catches real clipped text", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  const warning = page.getByText(
+    "Content extends outside this slide. Reduce the text size, padding or amount of text.",
+    { exact: true },
+  );
+  await expect(warning).toHaveCount(0);
+  await page.screenshot({
+    path: "test-results/new-deck-no-overflow.png",
+    caret: "initial",
+  });
+  for (const kind of [
+    "question",
+    "preference",
+    "join",
+    "map",
+    "leaderboard",
+    "title",
+  ]) {
+    await page
+      .getByRole("combobox", { name: "Slide type", exact: true })
+      .selectOption(kind);
+    await expect(warning).toHaveCount(0);
+  }
+  await page
+    .getByRole("textbox", { name: "Supporting text", exact: true })
+    .fill(Array(35).fill("Too much text for one slide.").join("\n"));
+  await expect(warning).toBeVisible();
+  await page
+    .getByRole("textbox", { name: "Supporting text", exact: true })
+    .fill("A short caption.");
+  await expect(warning).toHaveCount(0);
+});
+
 test("host sign-in fields keep focus while typing", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /Host workspace/ }).click();

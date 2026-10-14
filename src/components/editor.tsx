@@ -267,25 +267,44 @@ export function Editor({
       ".editor-canvas .slide-canvas",
     );
     if (!canvas) return;
+    const content = Array.from(
+      canvas.querySelectorAll<HTMLElement>(
+        "h1,.slide-body,.slide-options,.standings,.preference-results,.slide-join",
+      ),
+    );
     const check = () => {
       const bounds = canvas.getBoundingClientRect();
       setOverflow(
-        canvas.scrollHeight > canvas.clientHeight + 2 ||
-          Array.from(
-            canvas.querySelectorAll<HTMLElement>(
-              "h1,.slide-body,.slide-options,.standings,.preference-results,.slide-join",
-            ),
-          ).some(
-            (el) =>
-              el.scrollHeight > el.clientHeight + 2 ||
-              el.getBoundingClientRect().bottom > bounds.bottom - 2,
-          ),
+        content.some((el) => {
+          if (!el.getClientRects().length) return false;
+          // Font line boxes can have a larger scrollHeight without clipping.
+          // A text range also catches text spilling out of a flex-shrunk box.
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return [
+            el.getBoundingClientRect(),
+            range.getBoundingClientRect(),
+          ].some(
+            (rect) =>
+              rect.width > 0 &&
+              rect.height > 0 &&
+              (rect.top < bounds.top - 2 ||
+                rect.bottom > bounds.bottom + 2 ||
+                rect.left < bounds.left - 2 ||
+                rect.right > bounds.right + 2),
+          );
+        }),
       );
     };
     const observer = new ResizeObserver(check);
     observer.observe(canvas);
+    content.forEach((el) => observer.observe(el));
+    document.fonts.addEventListener("loadingdone", check);
     check();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", check);
+    };
   }, [draft, index]);
   const slide = draft.slides[index];
   return (
