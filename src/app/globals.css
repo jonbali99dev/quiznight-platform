@@ -928,6 +928,21 @@ input:disabled {
   gap: 10px;
   margin: 14px 0;
 }
+.graph-palette {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.graph-palette label {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+}
+.graph-palette input {
+  width: 100%;
+  height: 40px;
+}
 .slide-settings input,
 .slide-settings textarea,
 .slide-settings select {
@@ -2291,8 +2306,11 @@ input:disabled {
 .slide-frame .preference-results .bar {
   grid-column: 1/-1;
   height: calc(8 * 100cqw / 960);
-  background: var(--accent);
+  background: var(--chart-color);
   border-radius: 8px;
+  transform-origin: left;
+  animation: score-grow 1.6s ease-out both;
+  transition: width 0.7s ease-out;
 }
 .slide-frame .standings {
   margin: 0;
@@ -2328,7 +2346,7 @@ input:disabled {
 }
 .score-bar-fill {
   height: 100%;
-  background: var(--accent);
+  background: var(--chart-color);
   opacity: 0.4;
   border-radius: inherit;
   transform-origin: left;
@@ -2628,14 +2646,11 @@ input:disabled {
 }
 .bar-fill {
   width: 100%;
-  background: #8d7dde;
+  background: var(--chart-color);
   border-radius: calc(10 * 100cqw / 960) calc(10 * 100cqw / 960) 0 0;
   transform-origin: bottom;
   animation: bars-rise 1.6s cubic-bezier(0.22, 0.61, 0.36, 1) both;
   transition: background-color 0.3s;
-}
-.bar-fill.correct {
-  background: #d6ff73;
 }
 .answers-revealed .bar-fill:not(.correct) {
   opacity: 0.4;
@@ -2674,9 +2689,6 @@ input:disabled {
   overflow: hidden;
 }
 .bar-heading.correct .bar-letter {
-  background: #d6ff73;
-  color: #20201e;
-  border-color: #a0b760;
   animation: correct-pop 0.5s ease-out;
 }
 .correct-mark {
@@ -2687,9 +2699,6 @@ input:disabled {
   flex: none;
 }
 .bar-heading.correct .correct-mark {
-  background: #d6ff73;
-  color: #20201e;
-  border-radius: 50%;
   animation: correct-pop 0.5s ease-out;
 }
 .correct-mark svg {
@@ -2777,16 +2786,35 @@ input:disabled {
   padding: 40px 16px;
   text-align: center;
 }
+.slide-frame[data-motion="reduced"]
+  :is(
+    .ranking-reveal > div,
+    .ranking-reveal > div b,
+    .score-bar-fill,
+    .bar-fill,
+    .bar-letter,
+    .correct-mark,
+    .preference-results .bar
+  ) {
+  animation: none;
+  transition: none;
+}
 @media (prefers-reduced-motion: reduce) {
-  .slide-transition,
-  .ranking-reveal > div,
-  .ranking-reveal > div:nth-child(-n + 3),
-  .ranking-reveal > div b,
-  .ranking-reveal .score-bar-fill,
-  .bar-fill,
-  .bar-heading.correct .bar-letter,
-  .bar-heading.correct .correct-mark {
+  .slide-transition {
     animation: none;
+  }
+  .slide-frame:not([data-motion="animated"])
+    :is(
+      .ranking-reveal > div,
+      .ranking-reveal > div b,
+      .score-bar-fill,
+      .bar-fill,
+      .bar-letter,
+      .correct-mark,
+      .preference-results .bar
+    ) {
+    animation: none;
+    transition: none;
   }
 }
 

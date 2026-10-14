@@ -11,7 +11,10 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: "npm run dev -- --hostname 127.0.0.1 --port 3002",
+    command:
+      process.env.QUIZ_TEST_SERVER === "production"
+        ? "npm run start -- --hostname 127.0.0.1 --port 3002"
+        : "npm run dev -- --hostname 127.0.0.1 --port 3002",
     url: "http://127.0.0.1:3002",
     reuseExistingServer: !process.env.CI,
     timeout: 60000,

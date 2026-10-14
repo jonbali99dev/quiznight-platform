@@ -71,6 +71,15 @@ npm run test:database:local
 
 Browser tests use Playwright and an installed Chromium. Set `QUIZ_BROWSER_PATH` if its executable differs from `/usr/bin/chromium`. Run `npx playwright install chromium` if using Playwright's bundled browser, then set the executable path accordingly. Browser tests mock cloud responses to verify actual editor/input/reconnect behaviour; they are not a live cloud end-to-end rehearsal.
 
+After `npm run build`, use `QUIZ_TEST_SERVER=production npm run test:browser` to
+check the compiled app. CI runs browser scenarios against that production build,
+including natural animation playback without manually advancing animation time.
+
+Deck style → Graphs controls the five graph colours and animation preference.
+The default follows the device's reduced-motion setting; choose On to explicitly
+enable presentation animations. Preview supports Replay reveal. Hosted events
+snapshot deck settings when created, so start a new event after changing the style.
+
 `tests/database.sql` exercises the actual deployed RPC, under the authenticated role with isolated identities, and rolls all fixture data back. It covers 50 sequential entries, ownership checks, private keys/notes/choices, countdown timing and early-answer rejection, first-answer locking, fixed/speed/map scoring, deck appearance snapshots and media access, voiding, live allocations and leaderboard releases. This is capacity coverage, not a 50-device concurrent network benchmark.
 
 ## Event rehearsal

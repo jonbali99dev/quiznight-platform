@@ -42,6 +42,7 @@ import { PresentationPreview } from "./presentation-preview";
 import {
   BackgroundSettings,
   TextSettings,
+  GraphSettings,
   SlideAppearance,
   ImageSettings,
   SlideTextSettings,
@@ -810,6 +811,12 @@ export function Editor({
             upload={(f) => void upload(f, "deck")}
           />
           <TextSettings
+            value={draft.settings || {}}
+            patch={(v) =>
+              change({ ...draft, settings: { ...draft.settings, ...v } })
+            }
+          />
+          <GraphSettings
             value={draft.settings || {}}
             patch={(v) =>
               change({ ...draft, settings: { ...draft.settings, ...v } })

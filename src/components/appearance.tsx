@@ -1,5 +1,60 @@
 "use client";
 import type { PresentationSettings, Slide } from "@/lib/model";
+import { chartPalette, defaultChartColors } from "@/lib/chart-style";
+
+export function GraphSettings({
+  value,
+  patch,
+}: {
+  value: PresentationSettings;
+  patch: (v: Partial<PresentationSettings>) => void;
+}) {
+  const palette = chartPalette(value);
+  return (
+    <fieldset className="settings-section">
+      <legend>Graphs</legend>
+      <div className="graph-palette">
+        {palette.map((colour, i) => (
+          <label key={i}>
+            Colour {String.fromCharCode(65 + i)}
+            <input
+              type="color"
+              aria-label={`Graph colour ${String.fromCharCode(65 + i)}`}
+              value={colour}
+              onChange={(e) =>
+                patch({
+                  chartColors: palette.map((c, index) =>
+                    index === i ? e.target.value : c,
+                  ),
+                })
+              }
+            />
+          </label>
+        ))}
+      </div>
+      <button
+        className="text-button"
+        onClick={() => patch({ chartColors: [...defaultChartColors] })}
+      >
+        Reset graph colours
+      </button>
+      <label>
+        Animations
+        <select
+          value={value.motion || "system"}
+          onChange={(e) =>
+            patch({ motion: e.target.value as PresentationSettings["motion"] })
+          }
+        >
+          <option value="system">Use device setting</option>
+          <option value="animated">On</option>
+          <option value="reduced">Reduced</option>
+        </select>
+      </label>
+    </fieldset>
+  );
+}
+
 export function BackgroundSettings({
   value,
   patch,

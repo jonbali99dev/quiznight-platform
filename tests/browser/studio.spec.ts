@@ -823,6 +823,236 @@ test("venue standings keep each team's bar stable through polls and reduced moti
   await expect(page.locator(".standings > div").last()).toContainText("-100");
 });
 
+test("quiz and standings reveals animate during natural playback", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("question");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await dialog.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(dialog.locator(".slide-option")).toHaveCount(4, {
+    timeout: 5000,
+  });
+  await dialog.getByRole("button", { name: "Reveal", exact: true }).click();
+  const bar = dialog.locator(".bar-fill").first();
+  const early = await bar.evaluate(
+    (element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m22,
+  );
+  expect(early).toBeLessThan(0.9);
+  await expect
+    .poll(() =>
+      bar.evaluate(
+        (element) =>
+          new DOMMatrixReadOnly(getComputedStyle(element).transform).m22,
+      ),
+    )
+    .toBe(1);
+  await expect(dialog.locator(".correct-mark svg")).toHaveCount(1, {
+    timeout: 5000,
+  });
+  await dialog
+    .getByRole("button", { name: "Replay reveal", exact: true })
+    .click();
+  expect(
+    await bar.evaluate(
+      (element) =>
+        new DOMMatrixReadOnly(getComputedStyle(element).transform).m22,
+    ),
+  ).toBeLessThan(0.9);
+  await expect(dialog.locator(".correct-mark svg")).toHaveCount(0);
+  await expect(dialog.locator(".correct-mark svg")).toHaveCount(1, {
+    timeout: 5000,
+  });
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("leaderboard");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await dialog
+    .getByRole("button", { name: "Reveal standings", exact: true })
+    .click();
+  const scoreBar = dialog.locator(".score-bar-fill").first();
+  expect(
+    await scoreBar.evaluate(
+      (element) =>
+        new DOMMatrixReadOnly(getComputedStyle(element).transform).m11,
+    ),
+  ).toBeLessThan(0.9);
+  await expect
+    .poll(() =>
+      scoreBar.evaluate(
+        (element) =>
+          new DOMMatrixReadOnly(getComputedStyle(element).transform).m11,
+      ),
+    )
+    .toBe(1);
+});
+
+test("deck graph colours persist and explicit animations work on a reduced-motion device", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-host", JSON.stringify(s)),
+    session,
+  );
+  let saved = structuredClone(deck);
+  await page.route("**/auth/v1/user", (r) => r.fulfill({ json: user }));
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "library")
+      return r.fulfill({ json: { decks: [saved], sessions: [] } });
+    if (action === "save_deck") {
+      saved = { ...payload.deck, revision: saved.revision + 1 };
+      return r.fulfill({ json: saved });
+    }
+    return r.fulfill({ json: {} });
+  });
+  const palette = ["#795ad6", "#dca145", "#319e90", "#e47987", "#508ccb"];
+  await page.goto("/");
+  await page.getByRole("button", { name: "Edit deck", exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("question");
+  await page.getByRole("button", { name: "Deck style", exact: true }).click();
+  const style = page.getByRole("dialog", { name: "Deck style", exact: true });
+  for (let i = 0; i < 5; i++)
+    await style
+      .getByLabel(`Graph colour ${String.fromCharCode(65 + i)}`, {
+        exact: true,
+      })
+      .fill(palette[i]);
+  await style
+    .getByRole("combobox", { name: "Animations", exact: true })
+    .selectOption("animated");
+  await style.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(
+    page.getByText("All changes saved", { exact: true }),
+  ).toBeVisible();
+  expect(saved.settings?.chartColors).toEqual(palette);
+  expect(saved.settings?.motion).toBe("animated");
+  await page.reload();
+  await page.getByRole("button", { name: "Edit deck", exact: true }).click();
+  await page.getByRole("button", { name: "Deck style", exact: true }).click();
+  for (let i = 0; i < 5; i++)
+    await expect(
+      style.getByLabel(`Graph colour ${String.fromCharCode(65 + i)}`, {
+        exact: true,
+      }),
+    ).toHaveValue(palette[i]);
+  await style.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = page.getByRole("dialog", {
+    name: "Presentation preview",
+    exact: true,
+  });
+  await preview.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(preview.locator(".slide-option")).toHaveCount(4, {
+    timeout: 5000,
+  });
+  await preview.getByRole("button", { name: "Reveal", exact: true }).click();
+  const expectedColors = [
+    "rgb(121, 90, 214)",
+    "rgb(220, 161, 69)",
+    "rgb(49, 158, 144)",
+    "rgb(228, 121, 135)",
+  ];
+  await expect(preview.locator(".bar-fill").first()).toHaveCSS(
+    "animation-name",
+    "bars-rise",
+  );
+  for (let i = 0; i < 4; i++)
+    await expect(preview.locator(".bar-fill").nth(i)).toHaveCSS(
+      "background-color",
+      expectedColors[i],
+    );
+  await expect(preview.locator(".correct-mark svg")).toHaveCount(1, {
+    timeout: 5000,
+  });
+  const check = preview.locator(".bar-heading.correct .correct-mark");
+  await expect(check).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(check).toHaveCSS("border-radius", "0px");
+  const geometry = await check.evaluate((element) => {
+    const check = element.getBoundingClientRect();
+    const letter = element.previousElementSibling!.getBoundingClientRect();
+    const count = element.nextElementSibling!.getBoundingClientRect();
+    return {
+      letterRight: letter.right,
+      checkLeft: check.left,
+      checkRight: check.right,
+      countLeft: count.left,
+    };
+  });
+  expect(geometry.checkLeft).toBeGreaterThan(geometry.letterRight);
+  expect(geometry.countLeft).toBeGreaterThan(geometry.checkRight);
+  await expect(preview.locator(".bar-fill").first()).toHaveCSS(
+    "background-color",
+    expectedColors[0],
+  );
+  await page.screenshot({ path: "test-results/graph-palette-check.png" });
+  await preview.getByRole("button", { name: "Close", exact: true }).click();
+  for (const kind of ["preference", "leaderboard"]) {
+    await page
+      .getByRole("combobox", { name: "Slide type", exact: true })
+      .selectOption(kind);
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    if (kind === "leaderboard")
+      await preview
+        .getByRole("button", { name: "Reveal standings", exact: true })
+        .click();
+    const bars = preview.locator(
+      kind === "preference" ? ".preference-results .bar" : ".score-bar-fill",
+    );
+    expect(
+      await bars
+        .first()
+        .evaluate(
+          (element) =>
+            new DOMMatrixReadOnly(getComputedStyle(element).transform).m11,
+        ),
+    ).toBeLessThan(0.9);
+    await expect
+      .poll(() =>
+        bars
+          .first()
+          .evaluate(
+            (element) =>
+              new DOMMatrixReadOnly(getComputedStyle(element).transform).m11,
+          ),
+      )
+      .toBe(1);
+    for (let i = 0; i < 4; i++)
+      await expect(bars.nth(i)).toHaveCSS(
+        "background-color",
+        expectedColors[i],
+      );
+    await preview.getByRole("button", { name: "Close", exact: true }).click();
+  }
+});
+
+test("preview explains reduced motion instead of silently skipping animations", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Presentation preview" })
+      .getByRole("status"),
+  ).toHaveText("Animations are reduced. Change this in Deck style.");
+});
+
 test("Studio removes the redundant header bar and placeholder brand symbol", async ({
   page,
 }) => {

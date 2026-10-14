@@ -5,6 +5,7 @@ import type { PresentationSettings, PublicSlide, Standing } from "@/lib/model";
 import { Media } from "./media";
 import { CountryMap, countryName } from "./country-map";
 import { AnswerBars } from "./answer-bars";
+import { chartPalette } from "@/lib/chart-style";
 export function SlideView({
   slide,
   settings,
@@ -81,9 +82,13 @@ export function SlideView({
   } as CSSProperties;
   const max = Math.max(1, ...results.map((r) => r.total));
   const maxScore = Math.max(1, ...standings.map((standing) => standing.score));
+  const palette = chartPalette(settings);
   const fullMap = slide.kind === "map";
   return (
-    <div className={`slide-frame ${compact ? "compact" : ""}`}>
+    <div
+      className={`slide-frame ${compact ? "compact" : ""}`}
+      data-motion={settings?.motion || "system"}
+    >
       <article
         className={`slide-canvas theme-${slide.theme} kind-${slide.kind} image-${imageLayout}`}
         style={style}
@@ -125,6 +130,7 @@ export function SlideView({
               (resultsVisible ? (
                 <AnswerBars
                   slide={slide}
+                  palette={palette}
                   results={results}
                   revealed={revealed}
                 />
@@ -152,6 +158,7 @@ export function SlideView({
               <div className="map-distribution">
                 <AnswerBars
                   slide={slide}
+                  palette={palette}
                   results={results}
                   revealed={revealed}
                 />
@@ -175,7 +182,14 @@ export function SlideView({
                 {slide.options.map((o, i) => {
                   const total = results.find((r) => r.option === i)?.total || 0;
                   return (
-                    <div key={i}>
+                    <div
+                      key={i}
+                      style={
+                        {
+                          "--chart-color": palette[i % palette.length],
+                        } as CSSProperties
+                      }
+                    >
                       <span>{o}</span>
                       <b>{total}</b>
                       <div
@@ -201,6 +215,7 @@ export function SlideView({
                     style={
                       {
                         "--rank-delay": `${Math.min(i, 5) * 120}ms`,
+                        "--chart-color": palette[i % palette.length],
                       } as CSSProperties
                     }
                   >

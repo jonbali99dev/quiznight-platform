@@ -103,6 +103,8 @@ export type PresentationSettings = {
   backgroundImage?: string;
   textColor?: string;
   accentColor?: string;
+  chartColors?: string[];
+  motion?: "system" | "animated" | "reduced";
   font?: "sans" | "serif";
   brand?: string;
 };

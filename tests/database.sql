@@ -19,7 +19,7 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',hostid,'role','authenticated')::text,true);
  q=jsonb_build_object('id',qid,'kind','question','title','Which answer?','body','','notes','SECRET HOST NOTE','image','media:'||hostid||'/current.png','segment','Round 1','options',jsonb_build_array('Correct','Incorrect'),'correct',jsonb_build_array(0),'duration',30,'scoring','speed','delivery','single','theme','cream','preferenceMode','single');
  slides=jsonb_build_array(q,q||jsonb_build_object('id',q2id,'delivery','round','image','media:'||hostid||'/future.png'),q||jsonb_build_object('id',q3id),q||jsonb_build_object('id',pid,'kind','preference','preferenceMode','allocation'),q||jsonb_build_object('id',bid,'kind','leaderboard'));
- saved=public.quiz_api('save_deck',jsonb_build_object('deck',jsonb_build_object('id',did,'title','Rollback test','slides',slides,'settings',jsonb_build_object('background','#123456','backgroundImage','media:'||hostid||'/global.png'),'revision',0)));
+ saved=public.quiz_api('save_deck',jsonb_build_object('deck',jsonb_build_object('id',did,'title','Rollback test','slides',slides,'settings',jsonb_build_object('background','#123456','backgroundImage','media:'||hostid||'/global.png','chartColors',jsonb_build_array('#795ad6','#dca145','#319e90','#e47987','#508ccb'),'motion','animated'),'revision',0)));
  assert (saved->>'revision')::integer=1,'Deck creation failed';assert saved->'settings'->>'background'='#123456','Deck settings not saved';
  created=public.quiz_api('create_session',jsonb_build_object('deckId',did,'title','Rollback test night','mode','team'));sid=created->>'id';code=created->>'code';
  -- Fifty independently identified team entries, one after another. This is
@@ -30,6 +30,9 @@ begin
  end loop;
  state=public.quiz_api('state',jsonb_build_object('id',sid));assert (state->>'entryCount')::integer=50,'Expected fifty entries';
  assert state->'settings'->>'background'='#123456','Session lost appearance snapshot';assert quiz_private.can_read_media(hostid||'/global.png'),'Global background inaccessible';
+ assert saved->'settings'->'chartColors'=state->'settings'->'chartColors','Session lost the saved graph palette';
+ assert state->'settings'->'chartColors'->>0='#795ad6','Graph palette did not persist';
+ assert state->'settings'->>'motion'='animated','Session lost animation setting';
  assert jsonb_array_length(state->'slide'->'options')=0,'Choices exposed before Play';
  assert quiz_private.can_read_media(hostid||'/current.png'),'Current image inaccessible';assert not quiz_private.can_read_media(hostid||'/future.png'),'Future image exposed';
  assert not (state->'slide' ? 'correct'),'Answer key leaked';assert not (state->'slide' ? 'notes'),'Notes leaked';assert not (state ? 'slides'),'Future deck leaked';assert jsonb_array_length(state->'standings')=0,'Unreleased standings leaked';
