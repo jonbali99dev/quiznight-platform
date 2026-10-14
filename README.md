@@ -91,3 +91,9 @@ Browser tests use Playwright and an installed Chromium. Set `QUIZ_BROWSER_PATH` 
 - The phone/venue live flow still needs an actual deployed rehearsal. A working build and mocked browser tests do not prove venue-network reliability.
 
 See `docs/development-plan.md` for the research and original requirements.
+
+## Development workflow
+
+Agents working in this repository follow `AGENTS.md` and the repository skill at
+`.agents/skills/quiznight-maintenance/SKILL.md`. These cover focused change batches,
+early verification, isolated database validation, release checks and recovery.
