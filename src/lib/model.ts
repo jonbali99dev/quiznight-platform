@@ -129,6 +129,9 @@ export type Standing = {
   name: string;
   score: number;
   rank: number;
+  previousScore?: number;
+  previousRank?: number;
+  colorIndex?: number;
 };
 export type ResponseRecord = {
   id: string;
@@ -160,6 +163,7 @@ export type SessionState = {
   attempt: string | null;
   registrationOpen: boolean;
   standings: Standing[];
+  publishedStandings?: Standing[];
   entries?: { id: string; name: string; players: string[] }[];
   responses?: ResponseRecord[];
   answeredCount: number;

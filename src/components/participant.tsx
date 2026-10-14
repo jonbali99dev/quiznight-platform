@@ -12,8 +12,12 @@ import { api, ensurePlayer } from "@/lib/supabase";
 import { useSession } from "@/lib/use-session";
 import { Brand, Countdown, Notice } from "./ui";
 import { SlideView } from "./slide-view";
-import { CountryMap, countryName } from "./country-map";
-import { Media } from "./media";
+import {
+  PhoneQuestion,
+  PhoneWaiting,
+  PhoneOutcome,
+  PhoneStandings,
+} from "./phone-question";
 import type { PublicSlide, SessionState } from "@/lib/model";
 function Answer({
   slide,
@@ -103,57 +107,18 @@ function Answer({
     ["question", "map"].includes(slide.kind) &&
     state.phase !== "revealed"
   )
-    return (
-      <section className="phone-waiting">
-        <CheckCircle2 size={40} />
-        <h2>Answer received</h2>
-        <p>Waiting for the host to reveal the result.</p>
-      </section>
-    );
+    return <PhoneWaiting />;
   if (state.phase === "revealed" && ["question", "map"].includes(slide.kind))
-    return (
-      <section className="phone-outcome">
-        <h2>
-          {saved
-            ? saved.points > 0
-              ? "Correct!"
-              : "Incorrect"
-            : "No answer received"}
-        </h2>
-        {saved && <strong>{saved.points.toLocaleString()} points</strong>}
-        <h3>{slide.title}</h3>
-        <p>
-          {slide.correct
-            ?.map((i) =>
-              slide.kind === "map"
-                ? countryName(slide.mapCountries?.[i] || "")
-                : slide.options[i],
-            )
-            .join(" · ")}
-        </p>
-      </section>
-    );
+    return <PhoneOutcome slide={slide} points={saved?.points} />;
   return (
-    <section className="phone-question">
-      <span className="eyebrow">
-        {slide.segment}
-        {slide.kind === "preference" ? "Favourite vote" : ""}
-      </span>
-      <h1>{slide.title}</h1>
-      {slide.body && <p>{slide.body}</p>}
-      {slide.image && (
-        <Media image={slide.image} alt={slide.title} role="player" />
-      )}
-      {slide.kind === "map" && (
-        <CountryMap
-          countries={slide.mapCountries || []}
-          disabled={!open || locked || busy}
-          onChoose={(i) => {
-            setSelected(i);
-            void submit(i);
-          }}
-        />
-      )}
+    <PhoneQuestion
+      slide={slide}
+      mapDisabled={!open || locked || busy}
+      onMapChoose={(i) => {
+        setSelected(i);
+        void submit(i);
+      }}
+    >
       {state.phase === "countdown" && <p>Get ready…</p>}
       <div className="phone-options">
         {slide.options.map((o, i) =>
@@ -272,7 +237,7 @@ function Answer({
           This vote does not affect your competition score.
         </p>
       )}
-    </section>
+    </PhoneQuestion>
   );
 }
 function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
@@ -319,19 +284,11 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
         </div>
       )}
       {s.status === "finished" ? (
-        <>
-          <SlideView
-            role="player"
-            settings={s.settings}
-            revealed
-            slide={{
-              ...s.slide,
-              kind: "leaderboard",
-              title: "Final standings",
-            }}
-            standings={s.standings}
-          />
-        </>
+        <PhoneQuestion
+          slide={{ ...s.slide, kind: "leaderboard", title: "Final standings" }}
+        >
+          <PhoneStandings standings={s.standings} />
+        </PhoneQuestion>
       ) : s.status === "lobby" ? (
         <div className="phone-waiting">
           <Coffee size={64} strokeWidth={1.2} />
@@ -343,6 +300,12 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
             Keep this page open.
           </p>
         </div>
+      ) : s.slide.kind === "leaderboard" ? (
+        <PhoneQuestion slide={s.slide}>
+          <PhoneStandings
+            standings={s.phase === "revealed" ? s.standings : []}
+          />
+        </PhoneQuestion>
       ) : waitingForReveal ? (
         <section className="phone-waiting">
           <CheckCircle2 size={40} />

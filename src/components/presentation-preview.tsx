@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { Deck } from "@/lib/model";
+import type { Deck, SessionState, Slide, Standing } from "@/lib/model";
 import { SlideView } from "./slide-view";
-import { Modal } from "./ui";
+import { Brand, Modal } from "./ui";
+import { PreviewPhone, type PreviewAnswer } from "./preview-phone";
 export function PresentationPreview({
   deck,
   initialIndex,
@@ -13,14 +14,21 @@ export function PresentationPreview({
   onClose: () => void;
 }) {
   const [index, setIndex] = useState(initialIndex),
-    [phase, setPhase] = useState("ready"),
+    [phase, setPhase] = useState<SessionState["phase"]>("ready"),
     [count, setCount] = useState(3),
     [replay, setReplay] = useState(0),
-    [deviceReducedMotion, setDeviceReducedMotion] = useState(false);
+    [deviceReducedMotion, setDeviceReducedMotion] = useState(false),
+    [phaseEndsAt, setPhaseEndsAt] = useState<number | null>(null),
+    [answeringStartedAt, setAnsweringStartedAt] = useState(0),
+    [answers, setAnswers] = useState<Record<string, PreviewAnswer>>({}),
+    [examples, setExamples] = useState(true),
+    [publishedStandings, setPublishedStandings] = useState<Standing[]>([]),
+    [shownStandings, setShownStandings] = useState<Standing[]>([]);
   const stage = useRef<HTMLDivElement>(null);
   const slide = deck.slides[index],
     scored = ["question", "map"].includes(slide.kind),
-    leaderboard = slide.kind === "leaderboard";
+    leaderboard = slide.kind === "leaderboard",
+    voting = slide.kind === "preference";
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
     const update = () => setDeviceReducedMotion(query.matches);
@@ -32,53 +40,131 @@ export function PresentationPreview({
     deck.settings?.motion === "reduced" ||
     (deck.settings?.motion !== "animated" && deviceReducedMotion);
   useEffect(() => {
-    setPhase("ready");
+    setPhase(slide.kind === "preference" ? "answering" : "ready");
     setCount(3);
-  }, [index]);
+    setPhaseEndsAt(null);
+    setAnswers({});
+    setShownStandings([]);
+  }, [index, slide.id, slide.kind]);
   useEffect(() => {
-    if (!["countdown", "revealing"].includes(phase)) return;
-    const timer = setTimeout(() => {
-      if (count <= 1)
-        setPhase(phase === "countdown" ? "answering" : "revealed");
-      else setCount(count - 1);
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [phase, count]);
+    if (!phaseEndsAt) return;
+    const tick = () => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((phaseEndsAt - Date.now()) / 1000),
+      );
+      setCount(remaining);
+      if (remaining === 0) {
+        if (phase === "countdown") {
+          const started = Date.now();
+          setAnsweringStartedAt(started);
+          setPhase("answering");
+          setPhaseEndsAt(started + slide.duration * 1000);
+        } else {
+          setPhase(phase === "revealing" ? "revealed" : "closed");
+          setPhaseEndsAt(null);
+        }
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 100);
+    return () => clearInterval(timer);
+  }, [phase, phaseEndsAt, slide.duration]);
+  function submit(answerSlide: Slide, answer: number | number[]) {
+    if (phase !== "answering") return;
+    setAnswers((saved) =>
+      saved[answerSlide.id]
+        ? saved
+        : {
+            ...saved,
+            [answerSlide.id]: {
+              answer,
+              elapsedMs: Math.max(0, Date.now() - answeringStartedAt),
+            },
+          },
+    );
+  }
+  const results = slide.options.map((_, i) => ({
+    option: i,
+    total:
+      (examples ? [8, 5, 3, 6][i % 4] : 0) +
+      (Array.isArray(answers[slide.id]?.answer)
+        ? (answers[slide.id].answer as number[])[i]
+        : answers[slide.id]?.answer === i
+          ? 1
+          : 0),
+  }));
+  const phoneSlides = [slide];
+  if (scored && slide.delivery === "round") {
+    for (let i = index + 1; i < deck.slides.length; i++) {
+      const next = deck.slides[i];
+      if (
+        !["question", "map"].includes(next.kind) ||
+        next.segment !== slide.segment
+      )
+        break;
+      phoneSlides.push(next);
+    }
+  }
   return (
     <Modal title="Presentation preview" onClose={onClose}>
-      <div className="preview-stage" ref={stage}>
-        <SlideView
-          key={`${slide.id}:${replay}`}
-          slide={slide}
-          settings={deck.settings}
-          choicesVisible={
-            !scored || ["answering", "revealing", "revealed"].includes(phase)
-          }
-          revealed={phase === "revealed"}
-          resultsVisible={["revealing", "revealed"].includes(phase)}
-          results={slide.options.map((_, i) => ({
-            option: i,
-            total: [8, 5, 3, 6][i % 4],
-          }))}
-          standings={
-            leaderboard && phase === "revealed"
-              ? ["Bean Team", "Bloom Crew", "Coffee Club", "Team Espresso"].map(
-                  (name, i) => ({
-                    id: name,
-                    name,
-                    rank: i + 1,
-                    score: 4200 - i * 450,
-                  }),
-                )
-              : []
-          }
-          clock={phase === "countdown" ? count : undefined}
-          joinUrl={
-            typeof window !== "undefined"
-              ? `${window.location.origin}/join?code=ABC123`
-              : undefined
-          }
+      <label className="checkbox preview-examples">
+        <input
+          type="checkbox"
+          checked={examples}
+          onChange={(e) => setExamples(e.target.checked)}
         />
+        Example responses
+      </label>
+      <div className="preview-layout">
+        <section className="preview-venue">
+          <h3>Venue screen</h3>
+          <div className="preview-stage" ref={stage}>
+            <SlideView
+              key={`${slide.id}:${replay}`}
+              slide={slide}
+              settings={deck.settings}
+              choicesVisible={
+                !scored ||
+                ["answering", "closed", "revealing", "revealed"].includes(phase)
+              }
+              revealed={phase === "revealed"}
+              resultsVisible={["revealing", "revealed"].includes(phase)}
+              results={results}
+              standings={
+                leaderboard && phase === "revealed" ? shownStandings : []
+              }
+              clock={
+                ["countdown", "answering"].includes(phase) && !voting
+                  ? count
+                  : undefined
+              }
+              joinUrl={
+                typeof window !== "undefined"
+                  ? `${window.location.origin}/join?code=ABC123`
+                  : undefined
+              }
+            />
+          </div>
+        </section>
+        <section className="preview-participant">
+          <h3>Phone screen</h3>
+          <div className="preview-phone">
+            <Brand />
+            {phoneSlides.map((s) => (
+              <PreviewPhone
+                key={`${s.id}:${replay}`}
+                slide={s}
+                phase={phase}
+                count={count}
+                answer={answers[s.id]}
+                onSubmit={(answer) => submit(s, answer)}
+                standings={shownStandings}
+                fixedScoring={scored && slide.delivery === "round"}
+              />
+            ))}
+          </div>
+        </section>
       </div>
       <div className="preview-controls">
         <button
@@ -91,31 +177,73 @@ export function PresentationPreview({
         <span>
           {index + 1} / {deck.slides.length}
         </span>
-        {(scored || leaderboard) && (
+        {(scored || leaderboard || voting) && (
           <button
             className="button primary"
             disabled={phase === "countdown" || phase === "revealing"}
             onClick={() => {
               if (phase === "revealed") setReplay((n) => n + 1);
-              if (leaderboard) setPhase("revealed");
-              else if (phase === "ready") setPhase("countdown");
-              else {
+              if (leaderboard) {
+                if (phase !== "revealed") {
+                  const standings = [
+                    "Bean Team",
+                    "Bloom Crew",
+                    "Coffee Club",
+                    "Team Espresso",
+                  ]
+                    .map((name, i) => {
+                      const previous = publishedStandings.find(
+                        (team) => team.id === name,
+                      );
+                      return {
+                        id: name,
+                        name,
+                        rank: i + 1,
+                        score: previous
+                          ? previous.score + (i + 1) * 600
+                          : 4200 - i * 450,
+                        previousScore: previous?.score || 0,
+                        previousRank: previous?.rank,
+                        colorIndex: previous?.colorIndex ?? i,
+                      };
+                    })
+                    .sort((a, b) => b.score - a.score)
+                    .map((team, i) => ({ ...team, rank: i + 1 }));
+                  setShownStandings(standings);
+                  setPublishedStandings(standings);
+                }
+                setPhase("revealed");
+                setPhaseEndsAt(null);
+              } else if (voting)
+                setPhase((current) =>
+                  current === "answering" ? "closed" : "answering",
+                );
+              else if (phase === "ready") {
+                setPhase("countdown");
+                setCount(3);
+                setPhaseEndsAt(Date.now() + 3000);
+              } else {
                 setCount(3);
                 setPhase("revealing");
+                setPhaseEndsAt(Date.now() + 3000);
               }
             }}
           >
             {phase === "revealed"
               ? "Replay reveal"
-              : leaderboard
-                ? "Reveal standings"
-                : phase === "revealing"
-                  ? "Revealing…"
-                  : phase === "ready"
-                    ? "Play"
-                    : phase === "countdown"
-                      ? count
-                      : "Reveal"}
+              : voting
+                ? phase === "answering"
+                  ? "Close voting"
+                  : "Open voting"
+                : leaderboard
+                  ? "Reveal standings"
+                  : phase === "revealing"
+                    ? "Revealing…"
+                    : phase === "ready"
+                      ? "Play"
+                      : phase === "countdown"
+                        ? count
+                        : "Reveal"}
           </button>
         )}
         <button

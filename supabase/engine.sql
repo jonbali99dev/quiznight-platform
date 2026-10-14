@@ -83,6 +83,17 @@ create function quiz_private.standings(sid uuid) returns jsonb language sql stab
    +coalesce((select sum(ad.points) from quiz_private.adjustments ad where ad.entry_id=e.id),0)) desc) as place
  from quiz_private.entries e where e.session_id=sid) totals;
 $$;
+create function quiz_private.published_standings(p_session_id uuid,p_previous jsonb) returns jsonb language sql stable set search_path='' as $$
+ select coalesce(jsonb_agg(curr.value || jsonb_build_object(
+  'previousScore',coalesce((prev.value->>'score')::bigint,0),
+  'previousRank',(prev.value->>'rank')::integer,
+  'colorIndex',coalesce((prev.value->>'colorIndex')::integer,((prev.ordinality-1)%5)::integer,((curr.ordinality-1)%5)::integer)
+ ) order by curr.ordinality),'[]'::jsonb)
+ from jsonb_array_elements(quiz_private.standings(p_session_id)) with ordinality curr(value,ordinality)
+ left join jsonb_array_elements(coalesce(p_previous,'[]'::jsonb)) with ordinality prev(value,ordinality)
+ on prev.value->>'id'=curr.value->>'id';
+$$;
+revoke execute on function quiz_private.published_standings(uuid,jsonb) from public,anon,authenticated;
 create function quiz_private.notify(sid uuid) returns void language plpgsql set search_path='' as $$
  begin perform realtime.send(jsonb_build_object('session',sid),'changed','quiz:'||sid::text,true); end;
 $$;
@@ -229,7 +240,9 @@ begin
    if current_slide->>'kind' in ('question','map') and a.id is null then raise exception 'Play this question before revealing';end if;
    if phase in ('answering','countdown') then raise exception 'Close answering before revealing';end if;
    if current_slide->>'kind'='leaderboard' then
-    update quiz_private.sessions set phase='revealed',reveal_at=null,leaderboard=quiz_private.standings(s.id) where id=s.id;
+    if phase<>'revealed' then
+     update quiz_private.sessions set phase='revealed',reveal_at=clock_timestamp(),leaderboard=quiz_private.published_standings(s.id,s.leaderboard) where id=s.id;
+    end if;
    elsif phase not in ('revealing','revealed') then
     update quiz_private.sessions set phase='revealing',reveal_at=clock_timestamp()+interval '3 seconds' where id=s.id;
    end if;
@@ -244,7 +257,7 @@ begin
    update quiz_private.sessions set slide_index=nextindex,phase=case when a.id is null then 'ready' else 'closed' end,reveal_at=null,attempt_id=a.id,status='live' where id=s.id;
   when 'finish' then
    if phase in ('answering','countdown','revealing') then raise exception 'Wait for the reveal or close the current question before finishing';end if;
-   update quiz_private.sessions set status='finished',registration_open=false,phase='revealed',reveal_at=null,leaderboard=quiz_private.standings(s.id) where id=s.id;
+   update quiz_private.sessions set status='finished',registration_open=false,phase='revealed',reveal_at=clock_timestamp(),leaderboard=quiz_private.published_standings(s.id,s.leaderboard) where id=s.id;
   else raise exception 'Unsupported host command';end case;
   perform quiz_private.notify(s.id);return jsonb_build_object('ok',true);
  elsif action='adjust' then
@@ -301,7 +314,7 @@ begin
    score_rows=(select coalesce(jsonb_agg(jsonb_build_object('option',o,'total',coalesce((select sum(case when jsonb_typeof(r.answer)='array' then (r.answer->>o)::integer else case when r.answer::text::integer=o then 1 else 0 end end) from quiz_private.responses r where r.attempt_id=a.id and r.slide_id=current_slide->>'id'),0))),'[]') from generate_series(0,jsonb_array_length(current_slide->'options')-1) o);
    result=result||jsonb_build_object('results',score_rows);
   end if;
-  if ishost and s.owner_id=uid then result=result||jsonb_build_object('slides',s.deck->'slides','displayToken',s.display_token,
+  if ishost and s.owner_id=uid then result=result||jsonb_build_object('publishedStandings',s.leaderboard,'slides',s.deck->'slides','displayToken',s.display_token,
    'entries',coalesce((select jsonb_agg(jsonb_build_object('id',id,'name',name,'players',players)) from quiz_private.entries where session_id=s.id),'[]'),
    'responses',coalesce((select jsonb_agg(to_jsonb(x)) from (select r.id,r.entry_id,r.slide_id,r.answer,r.points,r.elapsed_ms,en.name from quiz_private.responses r join quiz_private.entries en on en.id=r.entry_id where r.attempt_id=a.id) x),'[]'));
   end if;

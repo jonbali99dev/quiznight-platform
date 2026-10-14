@@ -278,7 +278,7 @@ export function SlideTextSettings({
           type="number"
           min={20}
           max={90}
-          value={slide.titleSize || 44}
+          value={slide.titleSize || (slide.kind === "question" ? 36 : 44)}
           onChange={(e) => patch({ titleSize: Number(e.target.value) })}
         />
       </label>

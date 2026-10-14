@@ -7,10 +7,14 @@ cleanup() { docker rm -f "$container" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 # No exposed ports or network: trust authentication stays inside this disposable fixture.
 docker run --name "$container" --network none -e POSTGRES_HOST_AUTH_METHOD=trust -d "$image" >/dev/null
+ready=false
 for ((i=0; i<100; i++)); do
-  if docker exec "$container" pg_isready -U postgres >/dev/null 2>&1; then break; fi
+  # The entrypoint starts a temporary database during initialization. Wait for
+  # postgres to replace PID 1 so tests cannot race its shutdown and restart.
+  if docker exec "$container" sh -c 'test "$(cat /proc/1/comm)" = postgres && pg_isready -U postgres' >/dev/null 2>&1; then ready=true; break; fi
   sleep 0.2
 done
+if [[ "$ready" != true ]]; then docker logs "$container" >&2; exit 1; fi
 run_sql() { docker exec -i "$container" psql -X -U postgres -v ON_ERROR_STOP=1 -q < "$1"; }
 run_sql tests/local-supabase.sql
 for migration in supabase/migrations/*.sql; do run_sql "$migration"; done

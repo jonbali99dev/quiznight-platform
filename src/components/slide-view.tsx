@@ -6,11 +6,13 @@ import { Media } from "./media";
 import { CountryMap, countryName } from "./country-map";
 import { AnswerBars } from "./answer-bars";
 import { chartPalette } from "@/lib/chart-style";
+import { Standings } from "./standings";
 export function SlideView({
   slide,
   settings,
   standings = [],
   revealed = false,
+  animateStandings = revealed,
   resultsVisible = revealed,
   results = [],
   compact = false,
@@ -24,6 +26,7 @@ export function SlideView({
   settings?: PresentationSettings;
   standings?: Standing[];
   revealed?: boolean;
+  animateStandings?: boolean;
   resultsVisible?: boolean;
   results?: { option: number; total: number }[];
   compact?: boolean;
@@ -69,7 +72,8 @@ export function SlideView({
     background: appearance.background,
     color: appearance.textColor,
     "--accent": appearance.accentColor,
-    "--title-size": slide.titleSize || 44,
+    "--canvas-background": appearance.background,
+    "--title-size": slide.titleSize || (slide.kind === "question" ? 36 : 44),
     "--body-size": slide.bodySize || 20,
     "--slide-padding": slide.padding || 40,
     "--image-fit":
@@ -81,7 +85,6 @@ export function SlideView({
         : '"DM Sans", Arial, sans-serif',
   } as CSSProperties;
   const max = Math.max(1, ...results.map((r) => r.total));
-  const maxScore = Math.max(1, ...standings.map((standing) => standing.score));
   const palette = chartPalette(settings);
   const fullMap = slide.kind === "map";
   return (
@@ -125,35 +128,15 @@ export function SlideView({
             {slide.showBody !== false && slide.body && (
               <p className="slide-body">{slide.body}</p>
             )}
-            {slide.kind === "question" &&
-              choicesVisible &&
-              (resultsVisible ? (
-                <AnswerBars
-                  slide={slide}
-                  palette={palette}
-                  results={results}
-                  revealed={revealed}
-                />
-              ) : (
-                <>
-                  <div className="slide-options">
-                    {slide.options.map((o, i) => (
-                      <div
-                        key={i}
-                        className={`slide-option ${revealed && slide.correct?.includes(i) ? "correct" : ""}`}
-                      >
-                        <b>{String.fromCharCode(65 + i)}</b>
-                        <span>{o}</span>
-                        {revealed && results.length > 0 && (
-                          <small>
-                            {results.find((r) => r.option === i)?.total || 0}
-                          </small>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </>
-              ))}
+            {slide.kind === "question" && choicesVisible && (
+              <AnswerBars
+                slide={slide}
+                palette={palette}
+                results={results}
+                revealed={revealed}
+                countsVisible={resultsVisible}
+              />
+            )}
             {fullMap && resultsVisible && !revealed && (
               <div className="map-distribution">
                 <AnswerBars
@@ -204,38 +187,14 @@ export function SlideView({
               </div>
             )}
             {slide.kind === "leaderboard" && (
-              <div
-                className={`standings ${revealed ? "ranking-reveal" : ""}`}
+              <Standings
                 key={revealed ? "revealed" : "hidden"}
-              >
-                {standings.slice(0, 10).map((s, i) => (
-                  <div
-                    key={s.id}
-                    className={s.rank === 1 ? "winner" : ""}
-                    style={
-                      {
-                        "--rank-delay": `${Math.min(i, 5) * 120}ms`,
-                        "--chart-color": palette[i % palette.length],
-                      } as CSSProperties
-                    }
-                  >
-                    <div className="score-bar-track" aria-hidden="true">
-                      <div
-                        className="score-bar-fill"
-                        style={{
-                          width: `${(Math.max(0, s.score) / maxScore) * 100}%`,
-                        }}
-                      />
-                    </div>
-                    <span className="rank">{s.rank}</span>
-                    <strong>{s.name}</strong>
-                    <b>
-                      {s.score.toLocaleString()}
-                      <small> pts</small>
-                    </b>
-                  </div>
-                ))}
-              </div>
+                standings={standings}
+                revealed={revealed}
+                animate={animateStandings}
+                palette={palette}
+                motion={settings?.motion}
+              />
             )}
             {slide.kind === "join" && (
               <div className="slide-join">
