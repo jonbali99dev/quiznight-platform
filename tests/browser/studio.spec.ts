@@ -592,6 +592,89 @@ test("venue bars appear only for the staged reveal and reduced motion preserves 
   await page.screenshot({ path: "test-results/venue-bars.png" });
 });
 
+test("vote bars grow from a shared baseline even with wrapped labels", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    session,
+  );
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const state = liveState("revealed");
+    state.slide.options = [
+      "Short",
+      "A much longer answer that wraps across several lines",
+      "None",
+    ];
+    state.slide.correct = [1];
+    state.results = [
+      { option: 0, total: 8 },
+      { option: 1, total: 4 },
+      { option: 2, total: 0 },
+    ];
+    return r.fulfill({ json: state });
+  });
+  await page.goto(`/display/${deck.id}?token=display-token`);
+  await expect(page.locator(".bar-fill")).toHaveCount(3);
+  // Isolate bar growth from the venue slide's own entrance translation.
+  await page
+    .locator(".slide-transition")
+    .evaluate((element) =>
+      element.getAnimations().forEach((animation) => animation.finish()),
+    );
+  const tracks = await page.locator(".bar-track").evaluateAll((elements) =>
+    elements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom };
+    }),
+  );
+  for (const track of tracks) {
+    expect(track.top).toBeCloseTo(tracks[0].top, 1);
+    expect(track.bottom).toBeCloseTo(tracks[0].bottom, 1);
+  }
+  const first = page.locator(".bar-fill").first();
+  const growth = await first.evaluate(async (element) => {
+    const animation = element.getAnimations()[0];
+    animation.pause();
+    const duration = Number(animation.effect!.getTiming().duration);
+    animation.currentTime = duration * 0.15;
+    await new Promise(requestAnimationFrame);
+    const early = element.getBoundingClientRect();
+    animation.finish();
+    await new Promise(requestAnimationFrame);
+    const final = element.getBoundingClientRect();
+    return {
+      early: early.height,
+      final: final.height,
+      bottomShift: early.bottom - final.bottom,
+    };
+  });
+  expect(growth.early).toBeGreaterThan(0);
+  expect(growth.early).toBeLessThan(growth.final * 0.8);
+  expect(growth.bottomShift).toBeCloseTo(0, 1);
+  await page
+    .locator(".bar-fill")
+    .evaluateAll((elements) =>
+      elements.forEach((element) =>
+        element.getAnimations().forEach((animation) => animation.finish()),
+      ),
+    );
+  const heights = await page
+    .locator(".bar-fill")
+    .evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().height),
+    );
+  expect(heights[1] / heights[0]).toBeCloseTo(0.5, 2);
+  expect(heights[2]).toBe(0);
+  const correct = page.getByRole("listitem", {
+    name: /longer answer.*4 answers, correct/,
+  });
+  await expect(correct.locator(".bar-heading")).toContainText("B");
+  await expect(correct.locator(".bar-heading")).toContainText("4");
+  await expect(correct.locator(".bar-heading svg")).toBeVisible();
+  await page.screenshot({ path: "test-results/venue-bars-aligned.png" });
+});
+
 test("leaderboard animation settles on the actual names, ranks and scores", async ({
   page,
 }) => {
@@ -617,6 +700,36 @@ test("leaderboard animation settles on the actual names, ranks and scores", asyn
   await expect(dialog.locator(".standings > div").first()).toContainText(
     "Bean Team",
   );
+  await expect(dialog.locator(".score-bar-fill")).toHaveCount(4);
+  const growth = await dialog
+    .locator(".score-bar-fill")
+    .evaluateAll(async (elements) => {
+      const animations = elements.map((element) => element.getAnimations()[0]);
+      animations.forEach((animation) => {
+        animation.pause();
+        const timing = animation.effect!.getTiming();
+        animation.currentTime =
+          (timing.delay ?? 0) + Number(timing.duration) * 0.2;
+      });
+      await new Promise(requestAnimationFrame);
+      const early = elements.map(
+        (element) => element.getBoundingClientRect().width,
+      );
+      animations.forEach((animation) => animation.finish());
+      await new Promise(requestAnimationFrame);
+      const final = elements.map(
+        (element) => element.getBoundingClientRect().width,
+      );
+      return { early, final };
+    });
+  for (let i = 0; i < 4; i++) {
+    expect(growth.early[i]).toBeGreaterThan(0);
+    expect(growth.early[i]).toBeLessThan(growth.final[i] * 0.5);
+    expect(growth.final[i] / growth.final[0]).toBeCloseTo(
+      (4200 - i * 450) / 4200,
+      2,
+    );
+  }
   await expect
     .poll(
       () =>
@@ -628,7 +741,7 @@ test("leaderboard animation settles on the actual names, ranks and scores", asyn
               new DOMMatrixReadOnly(getComputedStyle(element).transform)
                 .isIdentity &&
               element
-                .getAnimations()
+                .getAnimations({ subtree: true })
                 .every((animation) => animation.playState === "finished"),
           ),
       { timeout: 4000 },
@@ -641,6 +754,73 @@ test("leaderboard animation settles on the actual names, ranks and scores", asyn
     path: "test-results/leaderboard-settled.png",
     fullPage: true,
   });
+});
+
+test("venue standings keep each team's bar stable through polls and reduced motion", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    session,
+  );
+  let polls = 0;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    polls++;
+    const state = liveState("revealed");
+    state.slide = {
+      ...state.slide,
+      kind: "leaderboard",
+      title: "Standings",
+      body: "",
+    };
+    state.standings = [1000, 500, 0, -100].map((score, i) => ({
+      id: `team-${i}`,
+      name: `Team ${i + 1}`,
+      rank: i + 1,
+      score,
+    }));
+    state.entryCount = 4;
+    return r.fulfill({ json: state });
+  });
+  await page.goto(`/display/${deck.id}?token=display-token`);
+  await expect(page.locator(".score-bar-fill")).toHaveCount(4);
+  await page.locator(".score-bar-fill").evaluateAll((elements) => {
+    elements.forEach((element) => {
+      const animation = element.getAnimations()[0];
+      (element as HTMLElement & { savedAnimation?: Animation }).savedAnimation =
+        animation;
+      animation.finish();
+    });
+  });
+  await expect.poll(() => polls, { timeout: 6000 }).toBeGreaterThan(1);
+  expect(
+    await page
+      .locator(".score-bar-fill")
+      .evaluateAll((elements) =>
+        elements.every(
+          (element) =>
+            element.getAnimations()[0] ===
+            (element as HTMLElement & { savedAnimation?: Animation })
+              .savedAnimation,
+        ),
+      ),
+  ).toBe(true);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const selector of [".standings > div", ".score-bar-fill"]) {
+    await expect(page.locator(selector).first()).toHaveCSS(
+      "animation-name",
+      "none",
+    );
+  }
+  const widths = await page
+    .locator(".score-bar-fill")
+    .evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().width),
+    );
+  expect(widths[0]).toBeGreaterThan(0);
+  expect(widths[1] / widths[0]).toBeCloseTo(0.5, 2);
+  expect(widths.slice(2)).toEqual([0, 0]);
+  await expect(page.locator(".standings > div").last()).toContainText("-100");
 });
 
 test("Studio removes the redundant header bar and placeholder brand symbol", async ({

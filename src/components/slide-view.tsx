@@ -80,6 +80,7 @@ export function SlideView({
         : '"DM Sans", Arial, sans-serif',
   } as CSSProperties;
   const max = Math.max(1, ...results.map((r) => r.total));
+  const maxScore = Math.max(1, ...standings.map((standing) => standing.score));
   const fullMap = slide.kind === "map";
   return (
     <div className={`slide-frame ${compact ? "compact" : ""}`}>
@@ -197,8 +198,20 @@ export function SlideView({
                   <div
                     key={s.id}
                     className={s.rank === 1 ? "winner" : ""}
-                    style={{ animationDelay: `${Math.min(i, 3) * 150}ms` }}
+                    style={
+                      {
+                        "--rank-delay": `${Math.min(i, 5) * 120}ms`,
+                      } as CSSProperties
+                    }
                   >
+                    <div className="score-bar-track" aria-hidden="true">
+                      <div
+                        className="score-bar-fill"
+                        style={{
+                          width: `${(Math.max(0, s.score) / maxScore) * 100}%`,
+                        }}
+                      />
+                    </div>
                     <span className="rank">{s.rank}</span>
                     <strong>{s.name}</strong>
                     <b>

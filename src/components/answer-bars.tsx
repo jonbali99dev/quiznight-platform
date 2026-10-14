@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { Check } from "lucide-react";
 import type { PublicSlide } from "@/lib/model";
 
 export function AnswerBars({
@@ -31,24 +32,24 @@ export function AnswerBars({
             aria-label={`${option}: ${total} answers${correct ? ", correct" : ""}`}
             key={i}
           >
+            <div className={`bar-heading ${correct ? "correct" : ""}`}>
+              <b className="bar-letter">{String.fromCharCode(65 + i)}</b>
+              <strong className="bar-total">{total}</strong>
+              <span className="correct-mark" aria-hidden="true">
+                {correct && <Check strokeWidth={3} />}
+              </span>
+            </div>
             <div className="bar-track">
               <div
                 className={`bar-fill ${correct ? "correct" : ""}`}
                 style={{
                   height: `${(total / max) * 100}%`,
-                  animationDelay: `${i * 70}ms`,
+                  animationDelay: `${Math.min(i, 6) * 70}ms`,
                 }}
               />
-              <strong className="bar-total">{total}</strong>
             </div>
-            <div className={`bar-label ${correct ? "correct" : ""}`}>
-              <b>{String.fromCharCode(65 + i)}</b>
-              <span>{option}</span>
-              {correct && (
-                <span className="correct-mark" aria-hidden="true">
-                  ✓
-                </span>
-              )}
+            <div className="bar-label" title={option}>
+              {option}
             </div>
           </div>
         );
