@@ -186,11 +186,12 @@ p {
   letter-spacing: -0.06em;
 }
 .brand-symbol {
-  width: 40px;
+  width: 48px;
   height: 32px;
   flex: none;
   background: currentColor;
-  mask: url("/brand/slurpsup-spoon.svg") center / contain no-repeat;
+  mask: url("/brand/slurpsup-sydney.svg#svgView(viewBox(0,180,668.32,363))")
+    center / contain no-repeat;
 }
 .brand small {
   display: block;
@@ -2316,20 +2317,24 @@ input:disabled {
   margin: 0;
   display: grid;
   gap: calc(4 * 100cqw / 960);
+  padding: 0;
+  border-radius: calc(8 * 100cqw / 960);
+  background: var(--canvas-background, #f6f3ea);
 }
 .slide-frame .standings > div {
   padding: calc(6 * 100cqw / 960);
-  font-size: calc(20 * 100cqw / 960);
+  font-size: calc(18 * 100cqw / 960);
   min-height: 0;
   gap: calc(14 * 100cqw / 960);
   background: transparent;
-  grid-template-columns: calc(30 * 100cqw / 960) 1fr auto;
+  grid-template-columns: calc(84 * 100cqw / 960) minmax(0, 1fr);
   border-radius: 4px;
   position: relative;
   isolation: isolate;
 }
-.slide-frame .standings > div > :not(.score-bar-track) {
+.slide-frame .standings .ranking-meter {
   position: relative;
+  min-width: 0;
 }
 .slide-frame .standings strong {
   overflow: hidden;
@@ -2337,21 +2342,63 @@ input:disabled {
   white-space: nowrap;
 }
 .score-bar-track {
-  position: absolute;
-  inset: 0;
-  background: color-mix(in srgb, currentColor 6%, transparent);
+  position: relative;
+  width: 70%;
+  height: calc(26 * 100cqw / 960);
+  background: transparent;
   border-radius: inherit;
   overflow: hidden;
-  z-index: -1;
 }
 .score-bar-fill {
   height: 100%;
+  width: 100%;
   background: var(--chart-color);
-  opacity: 0.4;
+  opacity: 1;
   border-radius: inherit;
   transform-origin: left;
+  transform: scaleX(var(--score-to));
 }
-.slide-frame .standings .rank,
+.ranking-label {
+  position: absolute;
+  top: 0;
+  left: calc(var(--score-to) * 70%);
+  right: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: calc(8 * 100cqw / 960);
+  padding-left: calc(8 * 100cqw / 960);
+}
+.rank-medal {
+  position: relative;
+  flex: none;
+  width: calc(22 * 100cqw / 960);
+  height: calc(22 * 100cqw / 960);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: calc(13 * 100cqw / 960);
+  font-weight: 700;
+  color: #302819;
+}
+.rank-medal::before {
+  content: "";
+  position: absolute;
+  top: 85%;
+  width: 55%;
+  height: 35%;
+  background: inherit;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 65%, 0 100%);
+}
+.medal-1 {
+  background: #edce74;
+}
+.medal-2 {
+  background: #d5dce2;
+}
+.medal-3 {
+  background: #cfad84;
+}
 .slide-frame .standings b {
   font-size: inherit;
 }
@@ -2401,6 +2448,59 @@ input:disabled {
   display: grid;
   place-items: center;
 }
+.preview-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 28px;
+  align-items: start;
+}
+.preview-layout h3 {
+  font-size: 14px;
+  font-weight: 500;
+  margin: 0 0 12px;
+}
+.preview-examples {
+  margin: 0 0 20px;
+  font-size: 12px;
+}
+.preview-phone {
+  border: 4px solid #272622;
+  border-radius: 28px;
+  background: #fffdf7;
+  color: #20201e;
+  height: min(580px, calc(100dvh - 300px));
+  overflow-y: auto;
+  padding: 24px 18px;
+}
+.preview-phone > .brand {
+  justify-content: center;
+  margin-bottom: 28px;
+  font-size: 26px;
+}
+.preview-phone .phone-question h1 {
+  font-size: 28px;
+}
+.preview-phone .phone-question img {
+  max-width: 100%;
+}
+.phone-rankings {
+  padding-left: 22px;
+}
+.phone-rankings li {
+  padding: 10px 0;
+}
+.phone-rankings span {
+  display: block;
+}
+@media (max-width: 900px) {
+  .preview-layout {
+    grid-template-columns: 1fr;
+  }
+  .preview-participant {
+    width: min(100%, 340px);
+    justify-self: center;
+  }
+}
 .preview-stage:fullscreen {
   height: 100%;
 }
@@ -2409,8 +2509,10 @@ input:disabled {
   width: min(100vw, 177.777vh);
 }
 .modal:has(.preview-stage) {
-  width: min(1100px, 96vw);
-  max-width: 1100px;
+  width: min(1400px, 96vw, calc((100dvh - 300px) * 16 / 9 + 400px));
+  max-width: 1400px;
+  max-height: 96dvh;
+  padding: 20px;
 }
 .preview-controls {
   display: flex;
@@ -2471,12 +2573,23 @@ input:disabled {
   --shuffle-offset: calc(-68 * 100cqw / 960);
 }
 .ranking-reveal > div b {
-  animation: score-uncover 1.5s ease-out both;
-  animation-delay: calc(var(--rank-delay) + 0.55s);
+  font-variant-numeric: tabular-nums;
 }
 .ranking-reveal .score-bar-fill {
-  animation: score-grow 2.2s ease-in-out both;
+  animation: ranking-score-grow 2.2s ease-in-out both;
   animation-delay: calc(var(--rank-delay) + 0.3s);
+}
+.ranking-reveal .ranking-label {
+  animation: ranking-label-move 2.2s ease-in-out both;
+  animation-delay: calc(var(--rank-delay) + 0.3s);
+}
+@keyframes ranking-label-move {
+  from {
+    left: calc(var(--score-from) * 70%);
+  }
+  to {
+    left: calc(var(--score-to) * 70%);
+  }
 }
 @keyframes score-grow {
   from {
@@ -2484,6 +2597,14 @@ input:disabled {
   }
   to {
     transform: scaleX(1);
+  }
+}
+@keyframes ranking-score-grow {
+  from {
+    transform: scaleX(var(--score-from));
+  }
+  to {
+    transform: scaleX(var(--score-to));
   }
 }
 @keyframes podium-shuffle {
@@ -2500,17 +2621,6 @@ input:disabled {
   }
   85% {
     transform: translateY(-3px);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes score-uncover {
-  0%,
-  60% {
-    opacity: 0;
-    transform: scale(0.85);
   }
   100% {
     opacity: 1;
@@ -2630,6 +2740,15 @@ input:disabled {
   gap: calc(18 * 100cqw / 960);
   align-items: start;
   margin-top: calc(12 * 100cqw / 960);
+}
+.slide-frame .kind-question .slide-content {
+  justify-content: flex-start;
+}
+.slide-frame .kind-question .answer-bars {
+  margin-top: auto;
+}
+.answer-baseline .bar-track {
+  border-bottom: calc(3 * 100cqw / 960) solid var(--chart-color);
 }
 .answer-column {
   min-width: 0;
@@ -2791,6 +2910,7 @@ input:disabled {
     .ranking-reveal > div,
     .ranking-reveal > div b,
     .score-bar-fill,
+    .ranking-label,
     .bar-fill,
     .bar-letter,
     .correct-mark,
@@ -2808,6 +2928,7 @@ input:disabled {
       .ranking-reveal > div,
       .ranking-reveal > div b,
       .score-bar-fill,
+      .ranking-label,
       .bar-fill,
       .bar-letter,
       .correct-mark,
@@ -2828,9 +2949,6 @@ input:disabled {
 .slide-frame .standings > div {
   display: grid;
   margin: 0;
-}
-.slide-frame .standings .rank {
-  width: auto;
 }
 .venue {
   padding: 0 20px 20px;

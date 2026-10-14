@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { newSlide } from "@/lib/model";
+import { isFreshLeaderboardReveal } from "@/lib/chart-style";
 import { ensurePlayer } from "@/lib/supabase";
 import { useSession } from "@/lib/use-session";
 import { SlideView } from "./slide-view";
@@ -48,6 +49,7 @@ function Screen({ id, token }: { id: string; token: string }) {
         key={s.status === "lobby" ? "lobby" : s.slide.id}
       >
         <SlideView
+          key={`${s.slide.id}:${s.slide.kind === "leaderboard" || s.status === "finished" ? s.revealAt || "" : ""}`}
           role="display"
           settings={s.settings}
           slide={
@@ -64,6 +66,10 @@ function Screen({ id, token }: { id: string; token: string }) {
           }
           standings={s.phase === "revealed" ? s.standings : []}
           revealed={s.phase === "revealed"}
+          animateStandings={
+            s.phase === "revealed" &&
+            isFreshLeaderboardReveal(s.revealAt, s.serverTime)
+          }
           resultsVisible={["revealing", "revealed"].includes(s.phase)}
           results={s.results}
           choicesVisible={!["ready", "countdown"].includes(s.phase)}

@@ -16,6 +16,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { api } from "@/lib/supabase";
 import { useSession } from "@/lib/use-session";
 import { SlideView } from "./slide-view";
+import { isFreshLeaderboardReveal } from "@/lib/chart-style";
 import { Brand, Countdown, Modal, Notice } from "./ui";
 import type { Standing } from "@/lib/model";
 function download(name: string, text: string, type: string) {
@@ -170,13 +171,20 @@ export function Host({ id }: { id: string }) {
             <span className="badge">{s.phase.toUpperCase()}</span>
           </div>
           <SlideView
+            key={`${slide.id}:${slide.kind === "leaderboard" || finished ? s.revealAt || "" : ""}`}
             slide={slide}
             settings={s.settings}
             choicesVisible={!["ready", "countdown"].includes(s.phase)}
             code={s.code}
             joinUrl={`${origin}/join?code=${s.code}`}
-            standings={s.phase === "revealed" ? s.standings : []}
+            standings={
+              s.phase === "revealed" ? s.publishedStandings || s.standings : []
+            }
             revealed={s.phase === "revealed"}
+            animateStandings={
+              s.phase === "revealed" &&
+              isFreshLeaderboardReveal(s.revealAt, s.serverTime)
+            }
             resultsVisible={["revealing", "revealed"].includes(s.phase)}
             results={s.results}
           />

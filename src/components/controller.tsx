@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, client } from "@/lib/supabase";
 import { useSession } from "@/lib/use-session";
 import { SlideView } from "./slide-view";
+import { isFreshLeaderboardReveal } from "@/lib/chart-style";
 import { Login } from "./login";
 import { Brand, Countdown, Notice } from "./ui";
 function Controls({ id }: { id: string }) {
@@ -55,11 +56,18 @@ function Controls({ id }: { id: string }) {
       </p>
       {(error || failure) && <Notice>{error || failure}</Notice>}
       <SlideView
+        key={`${s.slide.id}:${s.slide.kind === "leaderboard" || s.status === "finished" ? s.revealAt || "" : ""}`}
         slide={s.slide}
         settings={s.settings}
         choicesVisible={!["ready", "countdown"].includes(s.phase)}
-        standings={s.phase === "revealed" ? s.standings : []}
+        standings={
+          s.phase === "revealed" ? s.publishedStandings || s.standings : []
+        }
         revealed={s.phase === "revealed"}
+        animateStandings={
+          s.phase === "revealed" &&
+          isFreshLeaderboardReveal(s.revealAt, s.serverTime)
+        }
         resultsVisible={["revealing", "revealed"].includes(s.phase)}
         results={s.results}
       />

@@ -105,6 +105,70 @@ test("overflow warning stays clear on a new deck and catches real clipped text",
   await expect(warning).toHaveCount(0);
 });
 
+test("two-screen preview simulates phone submissions and grows venue bars only on reveal", async ({
+  page,
+}) => {
+  let requests = 0;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    requests++;
+    return r.fulfill({ json: {} });
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("question");
+  await page
+    .getByRole("textbox", { name: "Headline", exact: true })
+    .fill("Is Gesha overrated?");
+  await page
+    .getByRole("textbox", { name: "Supporting text", exact: true })
+    .fill("");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = page.getByRole("dialog", { name: "Presentation preview" });
+  await expect(
+    preview.getByRole("heading", { name: "Venue screen", exact: true }),
+  ).toBeVisible();
+  await expect(
+    preview.getByRole("heading", { name: "Phone screen", exact: true }),
+  ).toBeVisible();
+  await preview
+    .getByRole("checkbox", { name: "Example responses", exact: true })
+    .uncheck();
+  await expect(
+    preview.locator(".preview-phone .phone-options button"),
+  ).toHaveCount(0);
+  await preview.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(
+    preview.locator(".preview-phone .phone-options button"),
+  ).toHaveCount(4, { timeout: 5000 });
+  await expect(preview.locator(".answer-baseline .answer-column")).toHaveCount(
+    4,
+  );
+  await expect(preview.locator(".bar-fill")).toHaveCount(0);
+  await preview.locator(".preview-phone .phone-options button").first().click();
+  await expect(preview.locator(".preview-phone .phone-waiting")).toBeVisible();
+  await preview.getByRole("button", { name: "Reveal", exact: true }).click();
+  await expect(
+    preview.getByRole("listitem", { name: "Option A: 1 answers" }),
+  ).toBeVisible();
+  await expect(preview.locator(".preview-phone .phone-outcome")).toHaveCount(0);
+  await expect(preview.locator(".preview-phone .phone-outcome")).toContainText(
+    "Correct!",
+    { timeout: 5000 },
+  );
+  const venue = await preview.locator(".preview-venue").boundingBox();
+  const phone = await preview.locator(".preview-participant").boundingBox();
+  expect(phone!.x).toBeGreaterThan(venue!.x + venue!.width);
+  expect(requests).toBe(0);
+  await page.screenshot({
+    path: "test-results/two-screen-preview.png",
+    caret: "initial",
+  });
+});
+
 test("host sign-in fields keep focus while typing", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /Host workspace/ }).click();
@@ -250,13 +314,13 @@ test("preview keeps every slide at 16:9 and hides choices until its countdown fi
     .selectOption("question");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Presentation preview" });
-  await expect(dialog.locator(".slide-option")).toHaveCount(0);
+  await expect(dialog.locator(".answer-column")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Play", exact: true }).click();
   await expect(dialog.locator(".slide-clock")).toHaveText("3");
-  await expect(dialog.locator(".slide-option")).toHaveCount(4, {
+  await expect(dialog.locator(".answer-column")).toHaveCount(4, {
     timeout: 5000,
   });
-  await expect(dialog.locator(".slide-option.correct")).toHaveCount(0);
+  await expect(dialog.locator(".bar-fill")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Reveal", exact: true }).click();
   await expect(
     dialog.getByRole("list", { name: "Answer distribution" }),
@@ -370,11 +434,13 @@ test("phone controller starts a countdown and reveals scored results", async ({
   });
   await page.goto(`/controller/${deck.id}`);
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(page.locator(".slide-option")).toHaveCount(0);
+  await expect(page.locator(".answer-column")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Reveal results", exact: true }),
   ).toBeDisabled();
-  await expect(page.locator(".slide-option")).toHaveCount(3, { timeout: 6000 });
+  await expect(page.locator(".answer-column")).toHaveCount(3, {
+    timeout: 6000,
+  });
   await page
     .getByRole("button", { name: "Close answers", exact: true })
     .click();
@@ -602,7 +668,7 @@ test("venue bars appear only for the staged reveal and reduced motion preserves 
     return r.fulfill({ json: state });
   });
   await page.goto(`/display/${deck.id}?token=display-token`);
-  await expect(page.locator(".slide-option")).toHaveCount(3);
+  await expect(page.locator(".answer-column")).toHaveCount(3);
   await expect(
     page.getByRole("list", { name: "Answer distribution" }),
   ).toHaveCount(0);
@@ -862,6 +928,139 @@ test("venue standings keep each team's bar stable through polls and reduced moti
   await expect(page.locator(".standings > div").last()).toContainText("-100");
 });
 
+test("published standings grow from last round, keep labels at bar ends and settle after refresh", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    session,
+  );
+  let stale = false;
+  let publishedAt = new Date().toISOString();
+  await page.route("https://example.test/backdrop.svg", (r) =>
+    r.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540"><rect width="960" height="540" fill="#332277"/></svg>',
+    }),
+  );
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const state = liveState("revealed");
+    state.slide = {
+      ...state.slide,
+      kind: "leaderboard",
+      title: "Round 2",
+      body: "",
+    };
+    state.settings = {
+      background: "#f6f3ea",
+      backgroundImage: "https://example.test/backdrop.svg",
+      motion: "animated",
+    };
+    state.revealAt = publishedAt;
+    state.serverTime = new Date(Date.now() + (stale ? 20000 : 0)).toISOString();
+    state.standings = [
+      {
+        id: "a",
+        name: "Bean Team",
+        score: 2000,
+        previousScore: 1000,
+        rank: 1,
+        previousRank: 2,
+        colorIndex: 2,
+      },
+      {
+        id: "b",
+        name: "Bloom Crew",
+        score: 1700,
+        previousScore: 1200,
+        rank: 2,
+        previousRank: 1,
+        colorIndex: 0,
+      },
+      {
+        id: "c",
+        name: "Coffee Club",
+        score: 900,
+        previousScore: 500,
+        rank: 3,
+        previousRank: 3,
+        colorIndex: 3,
+      },
+      {
+        id: "d",
+        name: "Team Espresso",
+        score: 400,
+        previousScore: 0,
+        rank: 4,
+        colorIndex: 1,
+      },
+    ];
+    return r.fulfill({ json: state });
+  });
+  await page.goto(`/display/${deck.id}?token=display-token`);
+  const rows = page.locator(".standings > div");
+  const bar = rows.first().locator(".score-bar-fill");
+  await expect(rows).toHaveCount(4);
+  await expect(page.locator(".rank-medal")).toHaveText(["1", "2", "3"]);
+  await expect(rows.last().locator(".rank-medal")).toHaveCount(0);
+  await expect(bar).toHaveCSS("opacity", "1");
+  await expect(bar).toHaveCSS("background-color", "rgb(34, 158, 146)");
+  await expect(rows.first().locator(".score-bar-track")).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
+  const ratio = () =>
+    bar.evaluate(
+      (el) =>
+        el.getBoundingClientRect().width /
+        el.parentElement!.getBoundingClientRect().width,
+    );
+  const early = await ratio();
+  expect(early).toBeGreaterThanOrEqual(0.5);
+  expect(early).toBeLessThan(0.9);
+  await expect.poll(ratio, { timeout: 5000 }).toBeCloseTo(1, 2);
+  await expect(rows.first().locator(".score-value")).toHaveText("2,000");
+  await expect
+    .poll(
+      () =>
+        rows.evaluateAll((elements) =>
+          elements.every((row) => {
+            const fill = row
+              .querySelector(".score-bar-fill")!
+              .getBoundingClientRect();
+            const name = row
+              .querySelector(".ranking-label")!
+              .getBoundingClientRect();
+            return Math.abs(fill.right - name.left) < 1;
+          }),
+        ),
+      { timeout: 5000 },
+    )
+    .toBe(true);
+  const usedWidth = await page
+    .locator(".standings")
+    .evaluate(
+      (el) =>
+        el.getBoundingClientRect().width /
+        el.parentElement!.getBoundingClientRect().width,
+    );
+  expect(usedWidth).toBeGreaterThan(0.99);
+  await page.screenshot({
+    path: "test-results/leaderboard-background.png",
+    fullPage: true,
+  });
+  stale = true;
+  await page.reload();
+  await expect(rows.first().locator(".score-value")).toHaveText("2,000");
+  await expect(bar).toHaveCSS("animation-name", "none");
+  // A new publication on the same slide starts another reveal; an old poll does not.
+  stale = false;
+  publishedAt = new Date().toISOString();
+  await expect(bar).toHaveCSS("animation-name", "ranking-score-grow", {
+    timeout: 6000,
+  });
+});
+
 test("quiz and standings reveals animate during natural playback", async ({
   page,
 }) => {
@@ -876,7 +1075,7 @@ test("quiz and standings reveals animate during natural playback", async ({
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Presentation preview" });
   await dialog.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(dialog.locator(".slide-option")).toHaveCount(4, {
+  await expect(dialog.locator(".answer-column")).toHaveCount(4, {
     timeout: 5000,
   });
   await dialog.getByRole("button", { name: "Reveal", exact: true }).click();
@@ -993,7 +1192,7 @@ test("deck graph colours persist and explicit animations work on a reduced-motio
     exact: true,
   });
   await preview.getByRole("button", { name: "Play", exact: true }).click();
-  await expect(preview.locator(".slide-option")).toHaveCount(4, {
+  await expect(preview.locator(".answer-column")).toHaveCount(4, {
     timeout: 5000,
   });
   await preview.getByRole("button", { name: "Reveal", exact: true }).click();
@@ -1102,7 +1301,7 @@ test("Studio removes the redundant header bar and placeholder brand symbol", asy
   await expect(page.locator(".topbar,.brand-mark,.brand-dot")).toHaveCount(0);
   await expect(page.locator(".brand-symbol")).toHaveCSS(
     "mask-image",
-    /slurpsup-spoon.svg/,
+    /slurpsup-sydney.svg/,
   );
   await page.screenshot({
     path: "test-results/studio-brand.png",

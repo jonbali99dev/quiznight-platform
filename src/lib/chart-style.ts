@@ -1,11 +1,11 @@
 import type { PresentationSettings } from "./model";
 
 export const defaultChartColors = [
-  "#8d7dde",
-  "#f2b35b",
-  "#58b5ab",
-  "#ee8296",
-  "#6ea5dc",
+  "#6650d6",
+  "#ed6978",
+  "#229e92",
+  "#dfab3a",
+  "#477ac8",
 ] as const;
 
 // Older decks have no palette; malformed stored values also use the defaults.
@@ -16,4 +16,13 @@ export function chartPalette(settings?: PresentationSettings): string[] {
       ? colour
       : fallback;
   });
+}
+
+export function isFreshLeaderboardReveal(
+  revealAt: string | null | undefined,
+  serverTime: string,
+): boolean {
+  if (!revealAt) return true; // Older session snapshots have no publication time.
+  const elapsed = Date.parse(serverTime) - Date.parse(revealAt);
+  return elapsed >= 0 && elapsed < 6000;
 }

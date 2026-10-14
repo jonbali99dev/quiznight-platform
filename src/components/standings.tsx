@@ -1,0 +1,141 @@
+"use client";
+import { useEffect, useRef, type CSSProperties } from "react";
+import type { PresentationSettings, Standing } from "@/lib/model";
+
+export function Standings({
+  standings,
+  revealed,
+  palette,
+  motion,
+  animate = revealed,
+}: {
+  standings: Standing[];
+  revealed: boolean;
+  palette: string[];
+  motion?: PresentationSettings["motion"];
+  animate?: boolean;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const visible = standings.slice(0, 10);
+  const max = Math.max(
+    1,
+    ...visible.flatMap((team) => [team.score, team.previousScore || 0]),
+  );
+  const signature = JSON.stringify(
+    visible.map((team, i) => ({
+      id: team.id,
+      score: team.score,
+      previous: team.previousScore || 0,
+      delay: Math.min(i, 5) * 120 + 300,
+    })),
+  );
+  useEffect(() => {
+    if (
+      !animate ||
+      motion === "reduced" ||
+      (motion !== "animated" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+    )
+      return;
+    const values = JSON.parse(signature) as {
+      id: string;
+      score: number;
+      previous: number;
+      delay: number;
+    }[];
+    const nodes = new Map(
+      Array.from(
+        root.current?.querySelectorAll<HTMLElement>(".score-value") || [],
+      ).map((node) => [node.dataset.scoreId!, node]),
+    );
+    const started = performance.now();
+    let frame = 0;
+    const finish = () => {
+      cancelAnimationFrame(frame);
+      values.forEach((value) => {
+        const node = nodes.get(value.id);
+        if (node) node.textContent = value.score.toLocaleString();
+      });
+    };
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const changed = () => {
+      if (preference.matches && motion !== "animated") finish();
+    };
+    preference.addEventListener("change", changed);
+    const tick = (now: number) => {
+      let complete = true;
+      for (const value of values) {
+        const progress = Math.min(
+          1,
+          Math.max(0, (now - started - value.delay) / 2200),
+        );
+        const eased = progress * progress * (3 - 2 * progress);
+        const node = nodes.get(value.id);
+        if (node)
+          node.textContent = Math.round(
+            value.previous + (value.score - value.previous) * eased,
+          ).toLocaleString();
+        if (progress < 1) complete = false;
+      }
+      if (!complete) frame = requestAnimationFrame(tick);
+    };
+    tick(started);
+    return () => {
+      preference.removeEventListener("change", changed);
+      finish();
+    };
+  }, [signature, animate, motion]);
+  return (
+    <div
+      ref={root}
+      className={`standings ${animate ? "ranking-reveal" : ""}`}
+      role="list"
+      aria-label="Standings"
+    >
+      {visible.map((team, i) => (
+        <div
+          key={team.id}
+          role="listitem"
+          aria-label={`${team.rank}. ${team.name}, ${team.score.toLocaleString()} points`}
+          className={team.rank === 1 ? "winner" : ""}
+          style={
+            {
+              "--rank-delay": `${Math.min(i, 5) * 120}ms`,
+              "--chart-color": palette[(team.colorIndex ?? i) % palette.length],
+              "--score-from": Math.max(0, team.previousScore || 0) / max,
+              "--score-to": Math.max(0, team.score) / max,
+              ...(team.previousRank
+                ? {
+                    "--shuffle-offset": `calc(${Math.max(-5, Math.min(5, team.previousRank - team.rank)) * 38} * 100cqw / 960)`,
+                  }
+                : {}),
+            } as CSSProperties
+          }
+        >
+          <b aria-hidden="true">
+            <span className="score-value" data-score-id={team.id}>
+              {team.score.toLocaleString()}
+            </span>
+            <small> pts</small>
+          </b>
+          <div className="ranking-meter">
+            <div className="score-bar-track" aria-hidden="true">
+              <div className="score-bar-fill" />
+            </div>
+            <span className="ranking-label" title={team.name}>
+              {team.rank <= 3 && (
+                <span
+                  className={`rank-medal medal-${team.rank}`}
+                  aria-hidden="true"
+                >
+                  {team.rank}
+                </span>
+              )}
+              <strong>{team.name}</strong>
+            </span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
