@@ -19,6 +19,8 @@ import {
   PhoneStandings,
 } from "./phone-question";
 import type { PublicSlide, SessionState } from "@/lib/model";
+import { AvatarPicker, TeamAvatar } from "./team-avatar";
+import { ResultsMarker, ResponseCounter } from "./live-progress";
 function Answer({
   slide,
   state,
@@ -43,7 +45,10 @@ function Answer({
   const allocationMode =
     slide.kind === "preference" && slide.preferenceMode === "allocation";
   const open =
-    state.phase === "answering" && state.status === "live" && !expired;
+    state.phase === "answering" &&
+    state.status === "live" &&
+    !expired &&
+    state.entry?.eligible !== false;
   const sending = useRef(false);
   async function submit(choice?: number) {
     if (sending.current || locked || !open) return;
@@ -62,7 +67,6 @@ function Answer({
         "player",
       );
       setSubmitted(true);
-      await refresh();
     } catch (e) {
       setError((e as Error).message);
       await refresh();
@@ -254,13 +258,23 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
       </div>
     );
   const s = state;
+  if (error?.includes("Join this event"))
+    return (
+      <main className="phone-shell">
+        <Brand />
+        <Notice>This team has moved to another device.</Notice>
+        <button className="button secondary" onClick={onLeave}>
+          Back to joining
+        </button>
+      </main>
+    );
   const questions = s.roundSlides.length ? s.roundSlides : [s.slide];
   const waitingForReveal =
     ["question", "map"].includes(s.slide.kind) &&
     s.phase !== "revealed" &&
     questions.every((q) => s.myAnswers.some((a) => a.slide_id === q.id));
   return (
-    <main className="phone-shell">
+    <main className="phone-shell" data-motion={s.settings?.motion}>
       <header className="phone-header">
         <Brand />
         <span className={`connection ${connected ? "online" : ""}`}>
@@ -268,9 +282,17 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
         </span>
       </header>
       <div className="phone-team">
+        <TeamAvatar avatar={s.entry?.avatar} />
         <strong>{s.entry?.name}</strong>
         <span>{s.code}</span>
       </div>
+      {s.entry?.eligible === false && s.phase === "answering" && (
+        <Notice>You’ll join from the next question.</Notice>
+      )}
+      {["answering", "celebrating", "revealing"].includes(s.phase) && (
+        <ResponseCounter state={s} />
+      )}
+      <ResultsMarker state={s} />
       {error && <Notice>{error} Your last confirmed answer is kept.</Notice>}
       {["answering", "countdown"].includes(s.phase) && (
         <div className="phone-timer">
@@ -340,11 +362,25 @@ export function Participant() {
     [id, setId] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [avatar, setAvatar] = useState("face-01");
+  const [recovery, setRecovery] = useState("");
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("code");
+    const recoverToken = new URLSearchParams(window.location.search).get(
+      "recovery",
+    );
+    if (recoverToken) {
+      setRecovery(recoverToken);
+      window.history.replaceState(
+        null,
+        "",
+        `/join?code=${encodeURIComponent(q || "")}`,
+      );
+    }
     if (q) setCode(q.toUpperCase());
     const saved = localStorage.getItem("quiz-current-session");
     if (
+      !recoverToken &&
       saved &&
       (!q || localStorage.getItem("quiz-current-code") === q.toUpperCase())
     )
@@ -356,10 +392,12 @@ export function Participant() {
     try {
       await ensurePlayer();
       const r = await api<{ id: string }>(
-        "join",
+        recovery ? "recover" : "join",
         {
           code,
           name,
+          avatar,
+          token: recovery,
           players: solo ? [] : players.map((p) => p.trim()).filter(Boolean),
         },
         "player",
@@ -410,71 +448,87 @@ export function Participant() {
             }
           />
         </label>
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={solo}
-            onChange={(e) => setSolo(e.target.checked)}
-          />
-          I’m joining a solo competition
-        </label>
-        <label>
-          {solo ? "Your name / nickname" : "Team name"}
-          <input
-            required
-            maxLength={60}
-            value={name}
-            placeholder={
-              solo ? "What should we call you?" : "The Bean Team, perhaps?"
-            }
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        {!solo && (
+        {recovery ? (
+          <Notice>
+            Move your team to this phone. Your name, character, answers and
+            points will come with you.
+          </Notice>
+        ) : (
           <>
-            <label>Who’s on your team?</label>
-            {players.map((p, i) => (
-              <div className="player-name" key={i}>
-                <input
-                  required={i === 0}
-                  maxLength={60}
-                  placeholder={`Player ${i + 1}`}
-                  aria-label={`Player ${i + 1}`}
-                  value={p}
-                  onChange={(e) =>
-                    setPlayers(
-                      players.map((v, n) => (n === i ? e.target.value : v)),
-                    )
-                  }
-                />
+            <AvatarPicker value={avatar} onChange={setAvatar} />
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={solo}
+                onChange={(e) => setSolo(e.target.checked)}
+              />
+              I’m joining a solo competition
+            </label>
+            <label>
+              {solo ? "Your name / nickname" : "Team name"}
+              <input
+                required
+                maxLength={60}
+                value={name}
+                placeholder={
+                  solo ? "What should we call you?" : "The Bean Team, perhaps?"
+                }
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            {!solo && (
+              <>
+                <label>Who’s on your team?</label>
+                {players.map((p, i) => (
+                  <div className="player-name" key={i}>
+                    <input
+                      required={i === 0}
+                      maxLength={60}
+                      placeholder={`Player ${i + 1}`}
+                      aria-label={`Player ${i + 1}`}
+                      value={p}
+                      onChange={(e) =>
+                        setPlayers(
+                          players.map((v, n) => (n === i ? e.target.value : v)),
+                        )
+                      }
+                    />
+                    <button
+                      className="icon-button"
+                      type="button"
+                      aria-label={`Remove player ${i + 1}`}
+                      disabled={players.length === 1}
+                      onClick={() =>
+                        setPlayers(players.filter((_, n) => n !== i))
+                      }
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                ))}
                 <button
-                  className="icon-button"
                   type="button"
-                  aria-label={`Remove player ${i + 1}`}
-                  disabled={players.length === 1}
-                  onClick={() => setPlayers(players.filter((_, n) => n !== i))}
+                  className="text-button"
+                  disabled={players.length >= 12}
+                  onClick={() => setPlayers([...players, ""])}
                 >
-                  <Trash2 size={16} />
+                  <Plus size={16} />
+                  Add a player
                 </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              className="text-button"
-              disabled={players.length >= 12}
-              onClick={() => setPlayers([...players, ""])}
-            >
-              <Plus size={16} />
-              Add a player
-            </button>
-            <p className="small muted">
-              One phone submits answers for the whole team.
-            </p>
+                <p className="small muted">
+                  One phone submits answers for the whole team.
+                </p>
+              </>
+            )}
           </>
         )}
         {error && <Notice>{error}</Notice>}
         <button className="button primary wide" disabled={busy}>
-          {busy ? "Joining…" : "Join game"}
+          {busy
+            ? "Joining…"
+            : recovery
+              ? "Move team to this phone"
+              : "Join game"}
           <ArrowRight size={18} />
         </button>
       </form>

@@ -120,7 +120,9 @@ export function Countdown({
     return () => clearInterval(t);
   }, [deadline, serverTime, onExpire]);
   return (
-    <span className={`countdown ${remaining <= 5 ? "urgent" : ""}`}>
+    <span
+      className={`countdown ${remaining > 0 && remaining <= 5 ? "urgent" : ""}`}
+    >
       {remaining}
       <small>sec</small>
     </span>

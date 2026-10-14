@@ -21,6 +21,7 @@ export function SlideView({
   code,
   joinUrl,
   clock,
+  responseCounter,
 }: {
   slide: PublicSlide;
   settings?: PresentationSettings;
@@ -35,6 +36,7 @@ export function SlideView({
   code?: string;
   joinUrl?: string;
   clock?: React.ReactNode;
+  responseCounter?: React.ReactNode;
 }) {
   const theme =
     slide.theme === "dark"
@@ -219,6 +221,9 @@ export function SlideView({
         </div>
         {slide.showLabels !== false && slide.footer && (
           <div className="slide-bottom">{slide.footer}</div>
+        )}
+        {responseCounter && (
+          <div className="slide-response-count">{responseCounter}</div>
         )}
       </article>
     </div>

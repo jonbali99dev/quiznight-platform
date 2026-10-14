@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, type CSSProperties } from "react";
 import type { PresentationSettings, Standing } from "@/lib/model";
+import { TeamAvatar } from "./team-avatar";
 
 export function Standings({
   standings,
@@ -123,6 +124,7 @@ export function Standings({
               <div className="score-bar-fill" />
             </div>
             <span className="ranking-label" title={team.name}>
+              <TeamAvatar avatar={team.avatar} />
               {team.rank <= 3 && (
                 <span
                   className={`rank-medal medal-${team.rank}`}

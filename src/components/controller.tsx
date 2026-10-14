@@ -6,6 +6,8 @@ import { SlideView } from "./slide-view";
 import { isFreshLeaderboardReveal } from "@/lib/chart-style";
 import { Login } from "./login";
 import { Brand, Countdown, Notice } from "./ui";
+import { TeamRoster } from "./team-roster";
+import { ResultsMarker, ResponseCounter } from "./live-progress";
 function Controls({ id }: { id: string }) {
   const { state: s, error, connected, refresh } = useSession(id, "host");
   const [busy, setBusy] = useState(false),
@@ -32,7 +34,7 @@ function Controls({ id }: { id: string }) {
       </main>
     );
   const running = ["answering", "countdown"].includes(s.phase),
-    transitioning = running || s.phase === "revealing",
+    transitioning = running || ["celebrating", "revealing"].includes(s.phase),
     finished = s.status === "finished",
     interactive = ["question", "map", "preference"].includes(s.slide.kind);
   const next =
@@ -44,7 +46,7 @@ function Controls({ id }: { id: string }) {
         ) + 1
       : s.index + 1;
   return (
-    <main className="controller-page">
+    <main className="controller-page" data-motion={s.settings?.motion}>
       <header>
         <Brand />
         <span>{connected ? "Connected" : "Reconnecting"}</span>
@@ -55,6 +57,8 @@ function Controls({ id }: { id: string }) {
         {s.answeredCount} answered
       </p>
       {(error || failure) && <Notice>{error || failure}</Notice>}
+      <ResponseCounter state={s} />
+      <ResultsMarker state={s} />
       <SlideView
         key={`${s.slide.id}:${s.slide.kind === "leaderboard" || s.status === "finished" ? s.revealAt || "" : ""}`}
         slide={s.slide}
@@ -70,6 +74,9 @@ function Controls({ id }: { id: string }) {
         }
         resultsVisible={["revealing", "revealed"].includes(s.phase)}
         results={s.results}
+        responseCounter={
+          s.phase === "answering" ? <ResponseCounter state={s} /> : undefined
+        }
       />
       {running && (
         <Countdown
@@ -77,6 +84,7 @@ function Controls({ id }: { id: string }) {
           serverTime={s.serverTime}
         />
       )}
+      <TeamRoster state={s} refresh={refresh} />
       <div className="controller-actions">
         {s.status === "lobby" && (
           <button
@@ -105,6 +113,7 @@ function Controls({ id }: { id: string }) {
               finished ||
               s.phase === "revealed" ||
               s.phase === "revealing" ||
+              s.phase === "celebrating" ||
               (s.slide.kind !== "leaderboard" && !s.attempt)
             }
             onClick={() => void command("reveal")}

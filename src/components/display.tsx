@@ -6,6 +6,7 @@ import { ensurePlayer } from "@/lib/supabase";
 import { useSession } from "@/lib/use-session";
 import { SlideView } from "./slide-view";
 import { Brand, Countdown, Notice } from "./ui";
+import { ResultsMarker, ResponseCounter } from "./live-progress";
 function Screen({ id, token }: { id: string; token: string }) {
   const { state, error, connected } = useSession(id, "display", token);
   const [origin, setOrigin] = useState("");
@@ -20,7 +21,7 @@ function Screen({ id, token }: { id: string; token: string }) {
     );
   const s = state;
   return (
-    <main className="venue">
+    <main className="venue" data-motion={s.settings?.motion}>
       <div className="venue-bar">
         <Brand />
         <div>
@@ -72,6 +73,9 @@ function Screen({ id, token }: { id: string; token: string }) {
           }
           resultsVisible={["revealing", "revealed"].includes(s.phase)}
           results={s.results}
+          responseCounter={
+            s.phase === "answering" ? <ResponseCounter state={s} /> : undefined
+          }
           choicesVisible={!["ready", "countdown"].includes(s.phase)}
           code={s.code}
           joinUrl={`${origin}/join?code=${s.code}`}
@@ -83,6 +87,7 @@ function Screen({ id, token }: { id: string; token: string }) {
             ) : undefined
           }
         />
+        <ResultsMarker state={s} />
       </div>
       <footer className="venue-footer">
         <span>
@@ -90,9 +95,6 @@ function Screen({ id, token }: { id: string; token: string }) {
         </span>
         {s.phase === "answering" ? (
           <>
-            <span>
-              {s.answeredCount}/{s.entryCount} answered
-            </span>
             <Countdown deadline={s.deadline} serverTime={s.serverTime} />
           </>
         ) : (
