@@ -68,6 +68,21 @@ begin
  s=public.quiz_api('state',jsonb_build_object('id',sid));assert s->>'phase'='answering' and s->>'answeredCount'='0','Partial round closed early';
  perform public.quiz_api('answer',jsonb_build_object('id',sid,'attempt',aid,'slideId','00000000-0000-4000-8000-000000005102','answer',0));
  s=public.quiz_api('state',jsonb_build_object('id',sid));assert s->>'phase'='celebrating' and s->>'answeredCount'='1','Complete round failed to close';
+ -- Excluding a departed team must start a fresh marker, even if others
+ -- submitted several seconds earlier.
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',p3)::text,true);
+ s=public.quiz_api('join',jsonb_build_object('code',code,'name','Departing','players',jsonb_build_array('D')));entryid=s->>'entry';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',h)::text,true);
+ perform public.quiz_api('host_action',jsonb_build_object('id',sid,'command','void'));
+ perform public.quiz_api('host_action',jsonb_build_object('id',sid,'command','begin'));s=public.quiz_api('state',jsonb_build_object('id',sid));aid=s->>'attempt';
+ execute 'reset role';update quiz_private.attempts set opened_at=clock_timestamp()-interval '10 seconds',deadline=clock_timestamp()+interval '20 seconds' where id=aid::uuid;execute 'set local role authenticated';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',p4)::text,true);
+ perform public.quiz_api('answer',jsonb_build_object('id',sid,'attempt',aid,'slideId',qid,'answer',0));
+ perform public.quiz_api('answer',jsonb_build_object('id',sid,'attempt',aid,'slideId','00000000-0000-4000-8000-000000005102','answer',0));
+ execute 'reset role';update quiz_private.responses set received_at=clock_timestamp()-interval '6 seconds' where attempt_id=aid::uuid;execute 'set local role authenticated';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',h)::text,true);
+ perform public.quiz_api('host_action',jsonb_build_object('id',sid,'command','entry_active','entryId',entryid,'active',false));
+ s=public.quiz_api('state',jsonb_build_object('id',sid));assert s->>'phase'='celebrating' and s->>'expectedCount'='1','Exclusion skipped results marker';
  raise notice 'Automatic roster, early finish, reveal privacy, deadline and device recovery checks passed.';
 end;$$;
 rollback;

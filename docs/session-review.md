@@ -48,6 +48,7 @@ is not included. Relevant references:
 ## Release and limits
 
 Apply `20261014205425_automatic_flow_team_recovery.sql` before the client release.
+Apply the subsequent `preserve_roster_completion_marker` correction as well.
 Older events keep their manual flow; newly created events enable the automatic
 sequence. Existing decks, answers and scores are preserved. Previous working
 application commit: `dac17364acff3f1150f011d5e8c9d1a54c82702f`.

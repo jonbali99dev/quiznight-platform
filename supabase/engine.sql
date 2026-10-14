@@ -235,8 +235,8 @@ begin
   select r.entry_id,max(r.received_at) at from quiz_private.responses r where r.attempt_id=a.id and (a.eligible_entries is null or r.entry_id=any(a.eligible_entries)) group by r.entry_id having count(*)=jsonb_array_length(a.slide_ids)
  ) done;
  if a.auto_flow and not a.voided and s.status='live' and current_slide->>'kind' in ('question','map','preference') then
-  closing_at=least(a.deadline,a.closed_at,case when expected>0 and answered>=expected then completed_at end);
-  closing_reason=case when expected>0 and answered>=expected and closing_at=completed_at then 'all' when closing_at=a.closed_at then 'host' else 'time' end;
+  closing_at=least(a.deadline,a.closed_at,case when expected>0 and answered>=expected then greatest(completed_at,a.closed_at) end);
+  closing_reason=case when expected>0 and answered>=expected and closing_at=greatest(completed_at,a.closed_at) then 'all' when closing_at=a.closed_at then 'host' else 'time' end;
   if clock_timestamp()<a.opened_at then phase='countdown';transition_at=a.opened_at;
   elsif clock_timestamp()<closing_at then phase='answering';transition_at=closing_at;
   elsif clock_timestamp()<closing_at+interval '2 seconds' then phase='celebrating';transition_at=closing_at+interval '2 seconds';
@@ -258,7 +258,12 @@ begin
   when 'entry_active' then
    update quiz_private.entries set active=(payload->>'active')::boolean where id=(payload->>'entryId')::uuid and session_id=s.id returning * into e;
    if not found then raise exception 'Team not found';end if;
-   if not e.active and a.eligible_entries is not null and phase in ('answering','countdown') then update quiz_private.attempts set eligible_entries=array_remove(eligible_entries,e.id) where id=a.id;end if;
+   if not e.active and a.eligible_entries is not null and phase in ('answering','countdown') then
+    update quiz_private.attempts set eligible_entries=array_remove(eligible_entries,e.id) where id=a.id returning * into a;
+    if cardinality(a.eligible_entries)>0 and not exists(select 1 from unnest(a.eligible_entries) member(entry_id) where (select count(*) from quiz_private.responses r where r.attempt_id=a.id and r.entry_id=member.entry_id)<jsonb_array_length(a.slide_ids)) then
+     update quiz_private.attempts set closed_at=clock_timestamp() where id=a.id;
+    end if;
+   end if;
   when 'registration' then update quiz_private.sessions set registration_open=(payload->>'open')::boolean where id=s.id;
   when 'begin' then
    if phase in ('answering','countdown','celebrating','revealing') then raise exception 'A question or reveal is already running';end if;
