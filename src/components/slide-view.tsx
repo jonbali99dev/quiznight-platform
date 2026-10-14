@@ -3,12 +3,14 @@ import type { CSSProperties } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { PresentationSettings, PublicSlide, Standing } from "@/lib/model";
 import { Media } from "./media";
-import { CountryMap } from "./country-map";
+import { CountryMap, countryName } from "./country-map";
+import { AnswerBars } from "./answer-bars";
 export function SlideView({
   slide,
   settings,
   standings = [],
   revealed = false,
+  resultsVisible = revealed,
   results = [],
   compact = false,
   role = "host",
@@ -21,6 +23,7 @@ export function SlideView({
   settings?: PresentationSettings;
   standings?: Standing[];
   revealed?: boolean;
+  resultsVisible?: boolean;
   results?: { option: number; total: number }[];
   compact?: boolean;
   role?: "host" | "player" | "display";
@@ -77,6 +80,7 @@ export function SlideView({
         : '"DM Sans", Arial, sans-serif',
   } as CSSProperties;
   const max = Math.max(1, ...results.map((r) => r.total));
+  const fullMap = slide.kind === "map";
   return (
     <div className={`slide-frame ${compact ? "compact" : ""}`}>
       <article
@@ -91,42 +95,79 @@ export function SlideView({
             className="slide-background"
           />
         )}
-        <div className="slide-top">
-          <span>{slide.brand ?? settings?.brand ?? ""}</span>
-          <span>{slide.segment}</span>
-        </div>
+        {fullMap && (
+          <div className="map-stage">
+            <CountryMap
+              markers
+              countries={choicesVisible ? slide.mapCountries || [] : []}
+              correct={revealed ? slide.correct : undefined}
+            />
+          </div>
+        )}
+        {slide.showLabels !== false && (
+          <div className="slide-top">
+            <span>{slide.brand ?? settings?.brand ?? ""}</span>
+            <span>{slide.segment}</span>
+          </div>
+        )}
         {clock && slide.showTimer !== false && (
           <div className="slide-clock">{clock}</div>
         )}
         <div className="slide-layout">
           <div className="slide-content">
-            <h1>{slide.title}</h1>
-            {slide.body && <p className="slide-body">{slide.body}</p>}
-            {["question", "map"].includes(slide.kind) && choicesVisible && (
-              <>
-                {slide.kind === "map" && (
-                  <CountryMap
-                    countries={slide.mapCountries || []}
-                    correct={revealed ? slide.correct : undefined}
-                  />
-                )}
-                <div className="slide-options">
-                  {slide.options.map((o, i) => (
-                    <div
-                      key={i}
-                      className={`slide-option ${revealed && slide.correct?.includes(i) ? "correct" : ""}`}
-                    >
-                      <b>{String.fromCharCode(65 + i)}</b>
-                      <span>{o}</span>
-                      {revealed && results.length > 0 && (
-                        <small>
-                          {results.find((r) => r.option === i)?.total || 0}
-                        </small>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </>
+            {slide.showTitle !== false && <h1>{slide.title}</h1>}
+            {slide.showBody !== false && slide.body && (
+              <p className="slide-body">{slide.body}</p>
+            )}
+            {slide.kind === "question" &&
+              choicesVisible &&
+              (resultsVisible ? (
+                <AnswerBars
+                  slide={slide}
+                  results={results}
+                  revealed={revealed}
+                />
+              ) : (
+                <>
+                  <div className="slide-options">
+                    {slide.options.map((o, i) => (
+                      <div
+                        key={i}
+                        className={`slide-option ${revealed && slide.correct?.includes(i) ? "correct" : ""}`}
+                      >
+                        <b>{String.fromCharCode(65 + i)}</b>
+                        <span>{o}</span>
+                        {revealed && results.length > 0 && (
+                          <small>
+                            {results.find((r) => r.option === i)?.total || 0}
+                          </small>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ))}
+            {fullMap && resultsVisible && !revealed && (
+              <div className="map-distribution">
+                <AnswerBars
+                  slide={slide}
+                  results={results}
+                  revealed={revealed}
+                />
+              </div>
+            )}
+            {fullMap && revealed && (
+              <div className="map-labels">
+                {slide.mapCountries?.map((id, i) => (
+                  <span
+                    key={id}
+                    className={slide.correct?.includes(i) ? "correct" : ""}
+                  >
+                    <b>{String.fromCharCode(65 + i)}</b>
+                    {countryName(id)}
+                  </span>
+                ))}
+              </div>
             )}
             {slide.kind === "preference" && (
               <div className="preference-results">
@@ -170,26 +211,28 @@ export function SlideView({
             )}
             {slide.kind === "join" && (
               <div className="slide-join">
-                <div>
-                  <strong>{code || "ABC123"}</strong>
-                  <p>
-                    {joinUrl?.replace(/^https?:\/\//, "").split("?")[0] ||
-                      "Scan to join"}
-                  </p>
-                </div>
                 {joinUrl && (
-                  <QRCodeSVG value={joinUrl} size={180} marginSize={3} />
+                  <div className="join-qr">
+                    <QRCodeSVG value={joinUrl} size={180} marginSize={3} />
+                  </div>
                 )}
+                <strong>{code || "ABC123"}</strong>
+                <p>
+                  {joinUrl?.replace(/^https?:\/\//, "").split("?")[0] ||
+                    "Scan to join"}
+                </p>
               </div>
             )}
           </div>
-          {showImage && (
+          {showImage && !fullMap && (
             <div className="slide-picture">
               <Media image={slide.image} alt={slide.title} role={role} />
             </div>
           )}
         </div>
-        {slide.footer && <div className="slide-bottom">{slide.footer}</div>}
+        {slide.showLabels !== false && slide.footer && (
+          <div className="slide-bottom">{slide.footer}</div>
+        )}
       </article>
     </div>
   );

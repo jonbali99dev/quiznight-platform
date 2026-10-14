@@ -11,7 +11,6 @@ import {
   Plus,
   Radio,
   Search,
-  Settings2,
   Trash2,
   Users,
 } from "lucide-react";
@@ -125,7 +124,6 @@ export function Studio() {
     <div className="studio">
       <aside className="sidebar">
         <Brand />
-        <div className="workspace-label">YOUR WORKSPACE</div>
         <nav>
           <button
             className={tab === "decks" ? "active" : ""}
@@ -178,26 +176,11 @@ export function Studio() {
         </div>
       </aside>
       <main className="studio-main">
-        <header className="topbar">
-          <span>
-            <span className="status-dot" /> QUIZ NIGHT STUDIO
-          </span>
-          <div>
-            <span className="badge">SLURPSUP COMMUNITY</span>
-            <button
-              className="icon-button"
-              onClick={() => setTab("guide")}
-              aria-label="Host settings"
-            >
-              <Settings2 size={19} />
-            </button>
-          </div>
-        </header>
         {tab === "decks" ? (
           <>
             <div className="page-heading">
               <div>
-                <h1>Quiz night studio</h1>
+                <h1>Studio</h1>
                 <p>Create and manage your presentations.</p>
               </div>
               <button className="button primary" onClick={newDeck}>
@@ -242,7 +225,6 @@ export function Studio() {
                   </button>
                   <div className="deck-info">
                     <div>
-                      <span className="eyebrow">YOUR DECK</span>
                       <button
                         className="icon-button"
                         title="Duplicate deck"
@@ -330,7 +312,7 @@ export function Studio() {
                 <h1>
                   Your quiz nights<span className="purple">.</span>
                 </h1>
-                <p>Pick up where you left off, or look back at a good night.</p>
+                <p>Manage sessions and results.</p>
               </div>
             </div>
             {events.length ? (
@@ -357,7 +339,7 @@ export function Studio() {
               </div>
             ) : (
               <Empty
-                title="The next night is yours."
+                title="No sessions yet"
                 body="Save a deck, then choose Host night to create your first event."
                 action={
                   <button
@@ -377,9 +359,7 @@ export function Studio() {
                 <span className="eyebrow">
                   A LITTLE PREPARATION GOES A LONG WAY
                 </span>
-                <h1>
-                  Make it a good night<span className="purple">.</span>
-                </h1>
+                <h1>Host guide</h1>
               </div>
             </div>
             <div className="guide-grid">

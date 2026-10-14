@@ -17,15 +17,17 @@ export function PresentationPreview({
     [count, setCount] = useState(3);
   const stage = useRef<HTMLDivElement>(null);
   const slide = deck.slides[index],
-    scored = ["question", "map"].includes(slide.kind);
+    scored = ["question", "map"].includes(slide.kind),
+    leaderboard = slide.kind === "leaderboard";
   useEffect(() => {
     setPhase("ready");
     setCount(3);
   }, [index]);
   useEffect(() => {
-    if (phase !== "countdown") return;
+    if (!["countdown", "revealing"].includes(phase)) return;
     const timer = setTimeout(() => {
-      if (count <= 1) setPhase("answering");
+      if (count <= 1)
+        setPhase(phase === "countdown" ? "answering" : "revealed");
       else setCount(count - 1);
     }, 1000);
     return () => clearTimeout(timer);
@@ -36,8 +38,27 @@ export function PresentationPreview({
         <SlideView
           slide={slide}
           settings={deck.settings}
-          choicesVisible={!scored || ["answering", "revealed"].includes(phase)}
+          choicesVisible={
+            !scored || ["answering", "revealing", "revealed"].includes(phase)
+          }
           revealed={phase === "revealed"}
+          resultsVisible={["revealing", "revealed"].includes(phase)}
+          results={slide.options.map((_, i) => ({
+            option: i,
+            total: [8, 5, 3, 6][i % 4],
+          }))}
+          standings={
+            leaderboard && phase === "revealed"
+              ? ["Bean Team", "Bloom Crew", "Coffee Club", "Team Espresso"].map(
+                  (name, i) => ({
+                    id: name,
+                    name,
+                    rank: i + 1,
+                    score: 4200 - i * 450,
+                  }),
+                )
+              : []
+          }
           clock={phase === "countdown" ? count : undefined}
           joinUrl={
             typeof window !== "undefined"
@@ -57,20 +78,32 @@ export function PresentationPreview({
         <span>
           {index + 1} / {deck.slides.length}
         </span>
-        {scored && (
+        {(scored || leaderboard) && (
           <button
             className="button primary"
-            disabled={phase === "countdown" || phase === "revealed"}
+            disabled={
+              phase === "countdown" ||
+              phase === "revealing" ||
+              phase === "revealed"
+            }
             onClick={() => {
-              if (phase === "ready") setPhase("countdown");
-              else setPhase("revealed");
+              if (leaderboard) setPhase("revealed");
+              else if (phase === "ready") setPhase("countdown");
+              else {
+                setCount(3);
+                setPhase("revealing");
+              }
             }}
           >
-            {phase === "ready"
-              ? "Play"
-              : phase === "countdown"
-                ? count
-                : "Reveal"}
+            {leaderboard
+              ? "Reveal standings"
+              : phase === "revealing"
+                ? "Revealing…"
+                : phase === "ready"
+                  ? "Play"
+                  : phase === "countdown"
+                    ? count
+                    : "Reveal"}
           </button>
         )}
         <button
@@ -87,6 +120,9 @@ export function PresentationPreview({
           Full screen
         </button>
       </div>
+      {(scored || leaderboard) && (
+        <p className="small muted">Preview uses example votes and scores.</p>
+      )}
     </Modal>
   );
 }

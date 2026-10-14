@@ -3,16 +3,22 @@ import data from "@/lib/countries.json";
 export const countries = data
   .map(({ id, name }) => ({ id, name }))
   .sort((a, b) => a.name.localeCompare(b.name));
+const names = new Map(countries.map((country) => [country.id, country.name]));
+export function countryName(id: string) {
+  return names.get(id) || id;
+}
 export function CountryMap({
   countries: ids,
   onChoose,
   disabled = true,
   correct,
+  markers = false,
 }: {
   countries: string[];
   onChoose?: (i: number) => void;
   disabled?: boolean;
   correct?: number[];
+  markers?: boolean;
 }) {
   const selected = data.filter((c) => ids.includes(c.id));
   const bounds = selected.flatMap((c) => c.bounds),
@@ -28,7 +34,7 @@ export function CountryMap({
     : "0 0 960 500";
   return (
     <svg
-      className="country-map"
+      className={`country-map ${markers ? "map-markers" : ""}`}
       viewBox={view}
       aria-label="Country choices map"
       role="group"
@@ -39,7 +45,7 @@ export function CountryMap({
           <path
             key={c.id}
             d={c.path}
-            className={`${i >= 0 ? "candidate" : ""} ${correct?.includes(i) ? "correct" : ""}`}
+            className={`${i >= 0 && !markers ? "candidate" : ""} ${correct?.includes(i) ? "correct" : ""}`}
             vectorEffect="non-scaling-stroke"
             role={i >= 0 && onChoose ? "button" : undefined}
             aria-label={
@@ -62,17 +68,26 @@ export function CountryMap({
       {selected.map((c) => {
         const i = ids.indexOf(c.id);
         return (
-          <text
-            key={c.id}
-            x={c.centroid[0]}
-            y={c.centroid[1]}
-            textAnchor="middle"
-            dominantBaseline="central"
-            style={{ fontSize: Math.max(4, width / 45) }}
-            pointerEvents="none"
-          >
-            {String.fromCharCode(65 + i)}
-          </text>
+          <g key={c.id}>
+            {markers && (
+              <circle
+                className="map-dot"
+                cx={c.centroid[0]}
+                cy={c.centroid[1]}
+                r={Math.max(3, width / 65)}
+              />
+            )}
+            <text
+              x={c.centroid[0]}
+              y={c.centroid[1]}
+              textAnchor="middle"
+              dominantBaseline="central"
+              style={{ fontSize: Math.max(4, width / (markers ? 70 : 45)) }}
+              pointerEvents="none"
+            >
+              {String.fromCharCode(65 + i)}
+            </text>
+          </g>
         );
       })}
     </svg>

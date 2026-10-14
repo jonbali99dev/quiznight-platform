@@ -31,6 +31,7 @@ function Controls({ id }: { id: string }) {
       </main>
     );
   const running = ["answering", "countdown"].includes(s.phase),
+    transitioning = running || s.phase === "revealing",
     finished = s.status === "finished",
     interactive = ["question", "map", "preference"].includes(s.slide.kind);
   const next =
@@ -59,6 +60,7 @@ function Controls({ id }: { id: string }) {
         choicesVisible={!["ready", "countdown"].includes(s.phase)}
         standings={s.phase === "revealed" ? s.standings : []}
         revealed={s.phase === "revealed"}
+        resultsVisible={["revealing", "revealed"].includes(s.phase)}
         results={s.results}
       />
       {running && (
@@ -94,25 +96,28 @@ function Controls({ id }: { id: string }) {
               running ||
               finished ||
               s.phase === "revealed" ||
+              s.phase === "revealing" ||
               (s.slide.kind !== "leaderboard" && !s.attempt)
             }
             onClick={() => void command("reveal")}
           >
-            {s.slide.kind === "leaderboard"
-              ? "Reveal standings"
-              : "Reveal results"}
+            {s.phase === "revealing"
+              ? "Revealing…"
+              : s.slide.kind === "leaderboard"
+                ? "Reveal standings"
+                : "Reveal results"}
           </button>
         )}
         <button
           className="button secondary"
-          disabled={busy || running || finished || s.index === 0}
+          disabled={busy || transitioning || finished || s.index === 0}
           onClick={() => void command("goto", { index: s.index - 1 })}
         >
           Previous
         </button>
         <button
           className="button secondary"
-          disabled={busy || running || finished || next >= s.slideCount}
+          disabled={busy || transitioning || finished || next >= s.slideCount}
           onClick={() => void command("goto", { index: next })}
         >
           Next
@@ -147,7 +152,7 @@ function Controls({ id }: { id: string }) {
       )}
       <button
         className="button dark wide"
-        disabled={busy || running || finished}
+        disabled={busy || transitioning || finished}
         onClick={() => {
           if (confirm("Finish this night and publish final standings?"))
             void command("finish");

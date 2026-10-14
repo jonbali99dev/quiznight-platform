@@ -8,9 +8,9 @@ import "@fontsource/space-grotesk/600.css";
 import "@fontsource/space-grotesk/700.css";
 import "./globals.css";
 export const metadata: Metadata = {
-  title: "SlurpsUp Studio · Quiz nights, your way",
-  description:
-    "Make a deck. Bring people together. Host a coffee quiz night with live answers and standings.",
+  title: "SlurpsUp Studio",
+  icons: { icon: "/brand/slurpsup-spoon.svg" },
+  description: "Create presentations and host interactive quizzes.",
 };
 export default function RootLayout({
   children,

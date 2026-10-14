@@ -17,7 +17,8 @@ create table quiz_private.sessions (
  title text not null, code text not null unique, mode text not null check(mode in ('team','solo')),
  deck jsonb not null, display_token uuid not null default gen_random_uuid(),
  status text not null default 'lobby' check(status in ('lobby','live','finished')),
- phase text not null default 'ready' check(phase in ('ready','answering','closed','revealed')),
+ phase text not null default 'ready' check(phase in ('ready','answering','closed','revealing','revealed')),
+ reveal_at timestamptz,
  slide_index integer not null default 0, attempt_id uuid, registration_open boolean not null default true,
  leaderboard jsonb not null default '[]', created_at timestamptz not null default now()
 );
@@ -197,7 +198,7 @@ begin
  current_slide=s.deck->'slides'->s.slide_index;
  select * into a from quiz_private.attempts where id=s.attempt_id;
  select * into e from quiz_private.entries where session_id=s.id and user_id=uid;
- phase=case when s.phase='answering' and clock_timestamp()>=a.deadline then 'closed' when s.phase='answering' and clock_timestamp()<a.opened_at then 'countdown' else s.phase end;
+ phase=case when s.phase='revealing' and clock_timestamp()>=s.reveal_at then 'revealed' when s.phase='answering' and clock_timestamp()>=a.deadline then 'closed' when s.phase='answering' and clock_timestamp()<a.opened_at then 'countdown' else s.phase end;
  if action in ('host_action','export','adjust') and (not ishost or s.owner_id<>uid) then raise exception 'Only this event’s host can do that' using errcode='42501';end if;
 
  if action='host_action' then
@@ -205,7 +206,7 @@ begin
   case payload->>'command'
   when 'registration' then update quiz_private.sessions set registration_open=(payload->>'open')::boolean where id=s.id;
   when 'begin' then
-   if phase in ('answering','countdown') then raise exception 'A question is already open';end if;
+   if phase in ('answering','countdown','revealing') then raise exception 'A question or reveal is already running';end if;
    if current_slide->>'kind' not in ('question','map','preference') then raise exception 'Choose a question or vote first';end if;
    ids=jsonb_build_array(current_slide->>'id');
    if current_slide->>'kind' in ('question','map') and current_slide->>'delivery'='round' then
@@ -219,25 +220,31 @@ begin
    if exists(select 1 from quiz_private.attempts p where p.session_id=s.id and not p.voided and exists(select 1 from jsonb_array_elements_text(p.slide_ids) x where ids ? x)) then raise exception 'This question was already run. Cancel its attempt before restarting.';end if;
    arrival=clock_timestamp()+case when current_slide->>'kind' in ('question','map') then interval '3 seconds' else interval '0 seconds' end;
    insert into quiz_private.attempts(session_id,slide_ids,opened_at,deadline,whole_round) values(s.id,ids,arrival,arrival+make_interval(secs=>(current_slide->>'duration')::integer),current_slide->>'delivery'='round' and current_slide->>'kind' in ('question','map')) returning * into a;
-   update quiz_private.sessions set attempt_id=a.id,phase='answering',status='live' where id=s.id;
-  when 'close' then update quiz_private.sessions set phase='closed' where id=s.id;
+   update quiz_private.sessions set attempt_id=a.id,phase='answering',reveal_at=null,status='live' where id=s.id;
+  when 'close' then
+   if phase in ('revealing','revealed') then raise exception 'Results are already being revealed';end if;
+   update quiz_private.sessions set phase='closed' where id=s.id;
   when 'reveal' then
    if current_slide->>'kind' not in ('question','map','leaderboard') then raise exception 'Only scored quizzes and standings have a reveal';end if;
    if current_slide->>'kind' in ('question','map') and a.id is null then raise exception 'Play this question before revealing';end if;
    if phase in ('answering','countdown') then raise exception 'Close answering before revealing';end if;
-   update quiz_private.sessions set phase='revealed',leaderboard=case when current_slide->>'kind'='leaderboard' then quiz_private.standings(s.id) else leaderboard end where id=s.id;
+   if current_slide->>'kind'='leaderboard' then
+    update quiz_private.sessions set phase='revealed',reveal_at=null,leaderboard=quiz_private.standings(s.id) where id=s.id;
+   elsif phase not in ('revealing','revealed') then
+    update quiz_private.sessions set phase='revealing',reveal_at=clock_timestamp()+interval '3 seconds' where id=s.id;
+   end if;
   when 'void' then
    update quiz_private.attempts set voided=true where id=s.attempt_id;
-   update quiz_private.sessions set attempt_id=null,phase='ready' where id=s.id;
+   update quiz_private.sessions set attempt_id=null,phase='ready',reveal_at=null where id=s.id;
   when 'goto' then
-   if phase in ('answering','countdown') then raise exception 'Close or cancel the question before moving on';end if;
+   if phase in ('answering','countdown','revealing') then raise exception 'Wait for the reveal or close/cancel the question before moving on';end if;
    nextindex=(payload->>'index')::integer;
    if nextindex is null or nextindex<0 or nextindex>=jsonb_array_length(s.deck->'slides') then raise exception 'Slide is outside this deck';end if;
    select * into a from quiz_private.attempts p where p.session_id=s.id and not p.voided and p.slide_ids ? (s.deck->'slides'->nextindex->>'id') order by opened_at desc limit 1;
-   update quiz_private.sessions set slide_index=nextindex,phase=case when a.id is null then 'ready' else 'closed' end,attempt_id=a.id,status='live' where id=s.id;
+   update quiz_private.sessions set slide_index=nextindex,phase=case when a.id is null then 'ready' else 'closed' end,reveal_at=null,attempt_id=a.id,status='live' where id=s.id;
   when 'finish' then
-   if phase in ('answering','countdown') then raise exception 'Close the current question before finishing';end if;
-   update quiz_private.sessions set status='finished',registration_open=false,phase='revealed',leaderboard=quiz_private.standings(s.id) where id=s.id;
+   if phase in ('answering','countdown','revealing') then raise exception 'Wait for the reveal or close the current question before finishing';end if;
+   update quiz_private.sessions set status='finished',registration_open=false,phase='revealed',reveal_at=null,leaderboard=quiz_private.standings(s.id) where id=s.id;
   else raise exception 'Unsupported host command';end case;
   perform quiz_private.notify(s.id);return jsonb_build_object('ok',true);
  elsif action='adjust' then
@@ -283,14 +290,14 @@ begin
   ids=coalesce(a.slide_ids,'[]');
   result=jsonb_build_object('id',s.id,'title',s.title,'code',s.code,'mode',s.mode,'status',s.status,'phase',phase,'index',s.slide_index,
    'settings',coalesce(s.deck->'settings','{}'),'slide',quiz_private.visible_slide(current_slide,phase),'slideCount',jsonb_array_length(s.deck->'slides'),
-   'serverTime',clock_timestamp(),'openedAt',a.opened_at,'deadline',a.deadline,'attempt',a.id,'registrationOpen',s.registration_open,
+   'serverTime',clock_timestamp(),'openedAt',a.opened_at,'deadline',a.deadline,'revealAt',s.reveal_at,'attempt',a.id,'registrationOpen',s.registration_open,
    'standings',case when ishost and s.owner_id=uid then quiz_private.standings(s.id) else s.leaderboard end,
    'entryCount',(select count(*) from quiz_private.entries where session_id=s.id),
    'answeredCount',(select count(*) from (select entry_id from quiz_private.responses where attempt_id=a.id group by entry_id having count(*)=jsonb_array_length(a.slide_ids)) complete),
    'roundSlides',case when a.whole_round then (select coalesce(jsonb_agg(quiz_private.visible_slide(x,phase)),'[]') from jsonb_array_elements(s.deck->'slides') x where ids ? (x->>'id')) else '[]'::jsonb end,
    'myAnswers',coalesce((select jsonb_agg(jsonb_build_object('id',r.id,'slide_id',r.slide_id,'answer',r.answer,'points',case when phase='revealed' then r.points else null end)) from quiz_private.responses r where r.entry_id=e.id and r.attempt_id=a.id),'[]'));
   if e.id is not null then result=result||jsonb_build_object('entry',jsonb_build_object('id',e.id,'name',e.name));end if;
-  if phase='revealed' or current_slide->>'kind'='preference' then
+  if phase in ('revealing','revealed') or current_slide->>'kind'='preference' then
    score_rows=(select coalesce(jsonb_agg(jsonb_build_object('option',o,'total',coalesce((select sum(case when jsonb_typeof(r.answer)='array' then (r.answer->>o)::integer else case when r.answer::text::integer=o then 1 else 0 end end) from quiz_private.responses r where r.attempt_id=a.id and r.slide_id=current_slide->>'id'),0))),'[]') from generate_series(0,jsonb_array_length(current_slide->'options')-1) o);
    result=result||jsonb_build_object('results',score_rows);
   end if;

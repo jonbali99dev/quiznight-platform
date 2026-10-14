@@ -119,40 +119,6 @@ export function SlideAppearance({
       {slide.inheritBackground === false && (
         <BackgroundSettings value={slide} patch={patch} upload={upload} />
       )}
-      <TextSettings value={slide} patch={patch} />
-      <button
-        className="text-button"
-        onClick={() =>
-          patch({
-            textColor: undefined,
-            accentColor: undefined,
-            font: undefined,
-            brand: undefined,
-          })
-        }
-      >
-        Use deck text settings
-      </button>
-      <label>
-        Title size
-        <input
-          type="number"
-          min={20}
-          max={90}
-          value={slide.titleSize || 44}
-          onChange={(e) => patch({ titleSize: Number(e.target.value) })}
-        />
-      </label>
-      <label>
-        Body size
-        <input
-          type="number"
-          min={12}
-          max={36}
-          value={slide.bodySize || 20}
-          onChange={(e) => patch({ bodySize: Number(e.target.value) })}
-        />
-      </label>
       <label>
         Padding
         <input
@@ -175,6 +141,26 @@ export function SlideAppearance({
           <option value="center">Centre</option>
         </select>
       </label>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={slide.showTimer !== false}
+          onChange={(e) => patch({ showTimer: e.target.checked })}
+        />
+        Show timer
+      </label>
+    </details>
+  );
+}
+export function ImageSettings({
+  slide,
+  patch,
+}: {
+  slide: Slide;
+  patch: (v: Partial<Slide>) => void;
+}) {
+  return (
+    <div className="image-settings">
       <label>
         Image layout
         <select
@@ -191,7 +177,10 @@ export function SlideAppearance({
       <label>
         Image fit
         <select
-          value={slide.imageFit || "contain"}
+          value={
+            slide.imageFit ||
+            (slide.imageLayout === "fullscreen" ? "cover" : "contain")
+          }
           onChange={(e) =>
             patch({ imageFit: e.target.value as "contain" | "cover" })
           }
@@ -199,6 +188,54 @@ export function SlideAppearance({
           <option value="contain">Show whole image</option>
           <option value="cover">Fill and crop</option>
         </select>
+      </label>
+      <button
+        className="button secondary wide"
+        onClick={() =>
+          patch({
+            imageLayout: "fullscreen",
+            showTitle: false,
+            showBody: false,
+            showLabels: false,
+            showTimer: false,
+          })
+        }
+      >
+        Image only
+      </button>
+    </div>
+  );
+}
+export function SlideTextSettings({
+  slide,
+  patch,
+}: {
+  slide: Slide;
+  patch: (v: Partial<Slide>) => void;
+}) {
+  return (
+    <details>
+      <summary>Typography & labels</summary>
+      <TextSettings value={slide} patch={patch} />
+      <label>
+        Title size
+        <input
+          type="number"
+          min={20}
+          max={90}
+          value={slide.titleSize || 44}
+          onChange={(e) => patch({ titleSize: Number(e.target.value) })}
+        />
+      </label>
+      <label>
+        Body size
+        <input
+          type="number"
+          min={12}
+          max={36}
+          value={slide.bodySize || 20}
+          onChange={(e) => patch({ bodySize: Number(e.target.value) })}
+        />
       </label>
       <label>
         Footer
@@ -208,14 +245,19 @@ export function SlideAppearance({
           onChange={(e) => patch({ footer: e.target.value })}
         />
       </label>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={slide.showTimer !== false}
-          onChange={(e) => patch({ showTimer: e.target.checked })}
-        />
-        Show timer
-      </label>
+      <button
+        className="text-button"
+        onClick={() =>
+          patch({
+            textColor: undefined,
+            accentColor: undefined,
+            font: undefined,
+            brand: undefined,
+          })
+        }
+      >
+        Use deck text settings
+      </button>
     </details>
   );
 }

@@ -16,6 +16,8 @@ A private presentation editor and online competition app for community quiz nigh
 - Whole consecutive question segments share a timer and use fixed points.
 - Single-choice favourite votes or 100-point allocations, with live totals separate from competition scoring.
 - Host-controlled scored-question/leaderboard reveals, simple slide and ranking animations (respecting reduced motion), audited adjustments, void/restart, final standings, JSON audit export and CSV standings.
+- Scored reveals first animate venue answer-count bars, then automatically reveal the correct answer after 3 seconds. Participant buttons and waiting/outcome screens stay separate from venue charts.
+- Full-slide country maps use venue dot markers and reveal country names; title/text/label switches support image-only slides. Editor controls are grouped by layout, text, image, quiz parameters and notes.
 - Private Realtime invalidation notifications plus periodic state refresh, persisted responses and separate host/player/display browser sessions.
 
 ## Run locally
@@ -64,6 +66,7 @@ npm run typecheck
 npm test
 npm run build
 npm run test:browser
+npm run test:database:local
 ```
 
 Browser tests use Playwright and an installed Chromium. Set `QUIZ_BROWSER_PATH` if its executable differs from `/usr/bin/chromium`. Run `npx playwright install chromium` if using Playwright's bundled browser, then set the executable path accordingly. Browser tests mock cloud responses to verify actual editor/input/reconnect behaviour; they are not a live cloud end-to-end rehearsal.
@@ -71,6 +74,12 @@ Browser tests use Playwright and an installed Chromium. Set `QUIZ_BROWSER_PATH` 
 `tests/database.sql` exercises the actual deployed RPC, under the authenticated role with isolated identities, and rolls all fixture data back. It covers 50 sequential entries, ownership checks, private keys/notes/choices, countdown timing and early-answer rejection, first-answer locking, fixed/speed/map scoring, deck appearance snapshots and media access, voiding, live allocations and leaderboard releases. This is capacity coverage, not a 50-device concurrent network benchmark.
 
 ## Event rehearsal
+
+The local database command needs Docker. It starts a disposable Postgres 17 container
+without network access or exposed ports, applies every actual migration, runs the RPC
+suite, and removes the container. `tests/local-supabase.sql` supplies lightweight Auth,
+Storage and Realtime interfaces for those contract tests; it does not exercise the
+Supabase HTTP services. Validate migrations here before the hosted release smoke check.
 
 1. Sign in, create a deck, edit its questions and correct answers, and save.
 2. Host a team or solo event; open the venue link in another window and press Full screen. Scan the phone-controller QR and sign in on your phone.

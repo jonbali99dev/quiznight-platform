@@ -55,14 +55,21 @@ export function useSession(
       dispose();
     };
   }, [id, role, refresh]);
+  const transitionAt =
+    state?.phase === "countdown"
+      ? state.openedAt
+      : state?.phase === "revealing"
+        ? state.revealAt
+        : null;
+  const serverTime = state?.serverTime;
   useEffect(() => {
-    if (!state || state.phase !== "countdown" || !state.openedAt) return;
+    if (!transitionAt || !serverTime) return;
     const delay = Math.max(
       0,
-      Date.parse(state.openedAt) - Date.parse(state.serverTime),
+      Date.parse(transitionAt) - Date.parse(serverTime),
     );
     const timer = setTimeout(() => void refresh(), delay + 30);
     return () => clearTimeout(timer);
-  }, [state, refresh]);
+  }, [transitionAt, serverTime, refresh]);
   return { state, error, connected, refresh };
 }

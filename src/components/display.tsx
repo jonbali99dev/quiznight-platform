@@ -64,6 +64,7 @@ function Screen({ id, token }: { id: string; token: string }) {
           }
           standings={s.phase === "revealed" ? s.standings : []}
           revealed={s.phase === "revealed"}
+          resultsVisible={["revealing", "revealed"].includes(s.phase)}
           results={s.results}
           choicesVisible={!["ready", "countdown"].includes(s.phase)}
           code={s.code}

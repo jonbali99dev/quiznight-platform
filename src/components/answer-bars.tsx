@@ -1,0 +1,58 @@
+import type { CSSProperties } from "react";
+import type { PublicSlide } from "@/lib/model";
+
+export function AnswerBars({
+  slide,
+  results,
+  revealed,
+}: {
+  slide: PublicSlide;
+  results: { option: number; total: number }[];
+  revealed: boolean;
+}) {
+  const totals = new Map(
+    results.map((result) => [result.option, result.total]),
+  );
+  const max = Math.max(1, ...totals.values());
+  return (
+    <div
+      className={`answer-bars ${revealed ? "answers-revealed" : ""}`}
+      role="list"
+      aria-label="Answer distribution"
+      style={{ "--option-count": slide.options.length } as CSSProperties}
+    >
+      {slide.options.map((option, i) => {
+        const total = totals.get(i) || 0;
+        const correct = revealed && slide.correct?.includes(i);
+        return (
+          <div
+            className="answer-column"
+            role="listitem"
+            aria-label={`${option}: ${total} answers${correct ? ", correct" : ""}`}
+            key={i}
+          >
+            <div className="bar-track">
+              <div
+                className={`bar-fill ${correct ? "correct" : ""}`}
+                style={{
+                  height: `${(total / max) * 100}%`,
+                  animationDelay: `${i * 70}ms`,
+                }}
+              />
+              <strong className="bar-total">{total}</strong>
+            </div>
+            <div className={`bar-label ${correct ? "correct" : ""}`}>
+              <b>{String.fromCharCode(65 + i)}</b>
+              <span>{option}</span>
+              {correct && (
+                <span className="correct-mark" aria-hidden="true">
+                  ✓
+                </span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

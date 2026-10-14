@@ -12,7 +12,7 @@ import { api, ensurePlayer } from "@/lib/supabase";
 import { useSession } from "@/lib/use-session";
 import { Brand, Countdown, Notice } from "./ui";
 import { SlideView } from "./slide-view";
-import { CountryMap } from "./country-map";
+import { CountryMap, countryName } from "./country-map";
 import { Media } from "./media";
 import type { PublicSlide, SessionState } from "@/lib/model";
 function Answer({
@@ -122,7 +122,15 @@ function Answer({
         </h2>
         {saved && <strong>{saved.points.toLocaleString()} points</strong>}
         <h3>{slide.title}</h3>
-        <p>{slide.correct?.map((i) => slide.options[i]).join(" · ")}</p>
+        <p>
+          {slide.correct
+            ?.map((i) =>
+              slide.kind === "map"
+                ? countryName(slide.mapCountries?.[i] || "")
+                : slide.options[i],
+            )
+            .join(" · ")}
+        </p>
       </section>
     );
   return (
@@ -273,7 +281,7 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
     return (
       <div className="phone-shell">
         <Brand />
-        <h2>Finding your place…</h2>
+        <h2>Connecting…</h2>
         {error && <Notice>{error}</Notice>}
         <button className="text-button" onClick={onLeave}>
           Back to joining
@@ -328,9 +336,9 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
         <div className="phone-waiting">
           <Coffee size={64} strokeWidth={1.2} />
 
-          <h1>You’re in.</h1>
+          <h1>Joined</h1>
           <p>
-            The host will kick things off shortly.
+            Waiting for the host.
             <br />
             Keep this page open.
           </p>
@@ -503,11 +511,10 @@ export function Participant() {
         )}
         {error && <Notice>{error}</Notice>}
         <button className="button primary wide" disabled={busy}>
-          {busy ? "Joining…" : "Let’s do this"}
+          {busy ? "Joining…" : "Join game"}
           <ArrowRight size={18} />
         </button>
       </form>
-      <footer className="phone-footer">MADE FOR THE SLURPSUP COMMUNITY.</footer>
     </main>
   );
 }
