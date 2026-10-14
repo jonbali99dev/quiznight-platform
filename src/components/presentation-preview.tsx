@@ -14,18 +14,32 @@ export function PresentationPreview({
 }) {
   const [index, setIndex] = useState(initialIndex),
     [phase, setPhase] = useState("ready"),
-    [count, setCount] = useState(3);
+    [count, setCount] = useState(3),
+    [replay, setReplay] = useState(0),
+    [deviceReducedMotion, setDeviceReducedMotion] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const slide = deck.slides[index],
-    scored = ["question", "map"].includes(slide.kind);
+    scored = ["question", "map"].includes(slide.kind),
+    leaderboard = slide.kind === "leaderboard";
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setDeviceReducedMotion(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  const reducedMotion =
+    deck.settings?.motion === "reduced" ||
+    (deck.settings?.motion !== "animated" && deviceReducedMotion);
   useEffect(() => {
     setPhase("ready");
     setCount(3);
   }, [index]);
   useEffect(() => {
-    if (phase !== "countdown") return;
+    if (!["countdown", "revealing"].includes(phase)) return;
     const timer = setTimeout(() => {
-      if (count <= 1) setPhase("answering");
+      if (count <= 1)
+        setPhase(phase === "countdown" ? "answering" : "revealed");
       else setCount(count - 1);
     }, 1000);
     return () => clearTimeout(timer);
@@ -34,10 +48,30 @@ export function PresentationPreview({
     <Modal title="Presentation preview" onClose={onClose}>
       <div className="preview-stage" ref={stage}>
         <SlideView
+          key={`${slide.id}:${replay}`}
           slide={slide}
           settings={deck.settings}
-          choicesVisible={!scored || ["answering", "revealed"].includes(phase)}
+          choicesVisible={
+            !scored || ["answering", "revealing", "revealed"].includes(phase)
+          }
           revealed={phase === "revealed"}
+          resultsVisible={["revealing", "revealed"].includes(phase)}
+          results={slide.options.map((_, i) => ({
+            option: i,
+            total: [8, 5, 3, 6][i % 4],
+          }))}
+          standings={
+            leaderboard && phase === "revealed"
+              ? ["Bean Team", "Bloom Crew", "Coffee Club", "Team Espresso"].map(
+                  (name, i) => ({
+                    id: name,
+                    name,
+                    rank: i + 1,
+                    score: 4200 - i * 450,
+                  }),
+                )
+              : []
+          }
           clock={phase === "countdown" ? count : undefined}
           joinUrl={
             typeof window !== "undefined"
@@ -57,20 +91,31 @@ export function PresentationPreview({
         <span>
           {index + 1} / {deck.slides.length}
         </span>
-        {scored && (
+        {(scored || leaderboard) && (
           <button
             className="button primary"
-            disabled={phase === "countdown" || phase === "revealed"}
+            disabled={phase === "countdown" || phase === "revealing"}
             onClick={() => {
-              if (phase === "ready") setPhase("countdown");
-              else setPhase("revealed");
+              if (phase === "revealed") setReplay((n) => n + 1);
+              if (leaderboard) setPhase("revealed");
+              else if (phase === "ready") setPhase("countdown");
+              else {
+                setCount(3);
+                setPhase("revealing");
+              }
             }}
           >
-            {phase === "ready"
-              ? "Play"
-              : phase === "countdown"
-                ? count
-                : "Reveal"}
+            {phase === "revealed"
+              ? "Replay reveal"
+              : leaderboard
+                ? "Reveal standings"
+                : phase === "revealing"
+                  ? "Revealing…"
+                  : phase === "ready"
+                    ? "Play"
+                    : phase === "countdown"
+                      ? count
+                      : "Reveal"}
           </button>
         )}
         <button
@@ -87,6 +132,14 @@ export function PresentationPreview({
           Full screen
         </button>
       </div>
+      {(scored || leaderboard) && (
+        <p className="small muted">Preview uses example votes and scores.</p>
+      )}
+      {reducedMotion && (
+        <p className="small muted" role="status">
+          Animations are reduced. Change this in Deck style.
+        </p>
+      )}
     </Modal>
   );
 }

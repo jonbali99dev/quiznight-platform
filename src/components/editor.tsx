@@ -42,7 +42,10 @@ import { PresentationPreview } from "./presentation-preview";
 import {
   BackgroundSettings,
   TextSettings,
+  GraphSettings,
   SlideAppearance,
+  ImageSettings,
+  SlideTextSettings,
 } from "./appearance";
 import { countries } from "./country-map";
 import { Modal, Notice } from "./ui";
@@ -475,11 +478,6 @@ export function Editor({
         </main>
         <aside className="slide-settings">
           <h3>Slide settings</h3>
-          <SlideAppearance
-            slide={slide}
-            patch={patch}
-            upload={(f) => void upload(f, "backgroundImage")}
-          />
           <label>
             Slide type
             <select
@@ -505,244 +503,295 @@ export function Editor({
               ))}
             </select>
           </label>
-          <label>
-            Headline
-            <textarea
-              rows={3}
-              value={slide.title}
-              maxLength={300}
-              onChange={(e) => patch({ title: e.target.value })}
+          <fieldset className="settings-section">
+            <legend>Layout</legend>
+            <SlideAppearance
+              slide={slide}
+              patch={patch}
+              upload={(f) => void upload(f, "backgroundImage")}
             />
-          </label>
-          <label>
-            Supporting text
-            <textarea
-              rows={4}
-              value={slide.body}
-              onChange={(e) => patch({ body: e.target.value })}
-            />
-          </label>
-          <label>
-            Round / segment
-            <input
-              value={slide.segment}
-              maxLength={120}
-              onChange={(e) => patch({ segment: e.target.value })}
-            />
-          </label>
-          <label>
-            Look & feel
-            <select
-              value={slide.theme}
-              onChange={(e) =>
-                patch({ theme: e.target.value as Slide["theme"] })
-              }
-            >
-              <option value="cream">Warm cream</option>
-              <option value="violet">SlurpsUp violet</option>
-              <option value="dark">After dark</option>
-            </select>
-          </label>
-          <label className="upload-button">
-            <ImagePlus size={18} />
-            Add a picture
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,image/gif"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void upload(f);
-                e.target.value = "";
-              }}
-            />
-          </label>
-          <label>
-            Image URL
-            <input
-              value={slide.image.startsWith("media:") ? "" : slide.image}
-              placeholder="https://…"
-              onChange={(e) => patch({ image: e.target.value })}
-            />
-          </label>
-          {slide.image && (
-            <button
-              className="text-button"
-              onClick={() => patch({ image: "" })}
-            >
-              Remove picture
-            </button>
-          )}
+            <label>
+              Look & feel
+              <select
+                value={slide.theme}
+                onChange={(e) =>
+                  patch({ theme: e.target.value as Slide["theme"] })
+                }
+              >
+                <option value="cream">Warm cream</option>
+                <option value="violet">SlurpsUp violet</option>
+                <option value="dark">After dark</option>
+              </select>
+            </label>
+          </fieldset>
+          <fieldset className="settings-section">
+            <legend>Title & text</legend>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={slide.showTitle !== false}
+                onChange={(e) => patch({ showTitle: e.target.checked })}
+              />
+              Show title on slide
+            </label>
+            <label>
+              Headline
+              <textarea
+                rows={3}
+                value={slide.title}
+                maxLength={300}
+                onChange={(e) => patch({ title: e.target.value })}
+              />
+            </label>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={slide.showBody !== false}
+                onChange={(e) => patch({ showBody: e.target.checked })}
+              />
+              Show supporting text
+            </label>
+            <label>
+              Supporting text
+              <textarea
+                rows={4}
+                value={slide.body}
+                onChange={(e) => patch({ body: e.target.value })}
+              />
+            </label>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={slide.showLabels !== false}
+                onChange={(e) => patch({ showLabels: e.target.checked })}
+              />
+              Show brand, segment and footer
+            </label>
+            <label>
+              Round / segment
+              <input
+                value={slide.segment}
+                maxLength={120}
+                onChange={(e) => patch({ segment: e.target.value })}
+              />
+            </label>
+
+            <SlideTextSettings slide={slide} patch={patch} />
+          </fieldset>
+          <fieldset className="settings-section">
+            <legend>Image</legend>
+            <label className="upload-button">
+              <ImagePlus size={18} />
+              Add a picture
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void upload(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <ImageSettings slide={slide} patch={patch} />
+            <label>
+              Image URL
+              <input
+                value={slide.image.startsWith("media:") ? "" : slide.image}
+                placeholder="https://…"
+                onChange={(e) => patch({ image: e.target.value })}
+              />
+            </label>
+            {slide.image && (
+              <button
+                className="text-button"
+                onClick={() => patch({ image: "" })}
+              >
+                Remove picture
+              </button>
+            )}
+          </fieldset>
           {["question", "map", "preference"].includes(slide.kind) && (
-            <>
-              {slide.kind === "map" &&
-                slide.options.map((_, i) => (
-                  <label key={i}>
-                    Country {String.fromCharCode(65 + i)}
-                    <select
-                      value={slide.mapCountries?.[i] || ""}
-                      onChange={(e) =>
-                        patch({
-                          mapCountries: slide.options.map((_, n) =>
-                            n === i
-                              ? e.target.value
-                              : slide.mapCountries?.[n] || "",
-                          ),
-                        })
-                      }
-                    >
-                      <option value="">Choose country</option>
-                      {countries.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-              <div className="settings-divider" />
-              <h4>Answer options</h4>
-              {slide.options.map((option, i) => (
-                <div className="option-editor" key={i}>
-                  {["question", "map"].includes(slide.kind) && (
-                    <button
-                      title="Mark correct"
-                      className={`correct-toggle ${slide.correct.includes(i) ? "active" : ""}`}
-                      onClick={() =>
-                        patch({
-                          correct: slide.correct.includes(i)
-                            ? slide.correct.filter((n) => n !== i)
-                            : [...slide.correct, i],
-                        })
-                      }
-                      aria-label={`Mark option ${i + 1} correct`}
-                    >
-                      <Check size={14} />
-                    </button>
-                  )}
-                  <input
-                    aria-label={`Option ${i + 1}`}
-                    value={option}
-                    maxLength={300}
-                    onChange={(e) =>
-                      patch({
-                        options: slide.options.map((o, n) =>
-                          n === i ? e.target.value : o,
-                        ),
-                      })
-                    }
-                  />
+            <fieldset className="settings-section">
+              <legend>Quiz & parameters</legend>
+              {["question", "map", "preference"].includes(slide.kind) && (
+                <>
+                  {slide.kind === "map" &&
+                    slide.options.map((_, i) => (
+                      <label key={i}>
+                        Country {String.fromCharCode(65 + i)}
+                        <select
+                          value={slide.mapCountries?.[i] || ""}
+                          onChange={(e) =>
+                            patch({
+                              mapCountries: slide.options.map((_, n) =>
+                                n === i
+                                  ? e.target.value
+                                  : slide.mapCountries?.[n] || "",
+                              ),
+                            })
+                          }
+                        >
+                          <option value="">Choose country</option>
+                          {countries.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  <div className="settings-divider" />
+                  <h4>Answer options</h4>
+                  {slide.options.map((option, i) => (
+                    <div className="option-editor" key={i}>
+                      {["question", "map"].includes(slide.kind) && (
+                        <button
+                          title="Mark correct"
+                          className={`correct-toggle ${slide.correct.includes(i) ? "active" : ""}`}
+                          onClick={() =>
+                            patch({
+                              correct: slide.correct.includes(i)
+                                ? slide.correct.filter((n) => n !== i)
+                                : [...slide.correct, i],
+                            })
+                          }
+                          aria-label={`Mark option ${i + 1} correct`}
+                        >
+                          <Check size={14} />
+                        </button>
+                      )}
+                      <input
+                        aria-label={`Option ${i + 1}`}
+                        value={option}
+                        maxLength={300}
+                        onChange={(e) =>
+                          patch({
+                            options: slide.options.map((o, n) =>
+                              n === i ? e.target.value : o,
+                            ),
+                          })
+                        }
+                      />
+                      <button
+                        className="icon-button"
+                        disabled={slide.options.length <= 2}
+                        aria-label={`Remove option ${i + 1}`}
+                        onClick={() =>
+                          patch({
+                            options: slide.options.filter((_, n) => n !== i),
+                            mapCountries: slide.mapCountries?.filter(
+                              (_, n) => n !== i,
+                            ),
+                            correct: slide.correct
+                              .filter((n) => n !== i)
+                              .map((n) => (n > i ? n - 1 : n)),
+                          })
+                        }
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
                   <button
-                    className="icon-button"
-                    disabled={slide.options.length <= 2}
-                    aria-label={`Remove option ${i + 1}`}
+                    className="text-button"
+                    disabled={slide.options.length >= 12}
                     onClick={() =>
                       patch({
-                        options: slide.options.filter((_, n) => n !== i),
-                        mapCountries: slide.mapCountries?.filter(
-                          (_, n) => n !== i,
-                        ),
-                        correct: slide.correct
-                          .filter((n) => n !== i)
-                          .map((n) => (n > i ? n - 1 : n)),
+                        mapCountries:
+                          slide.kind === "map"
+                            ? [...(slide.mapCountries || []), ""]
+                            : slide.mapCountries,
+                        options: [
+                          ...slide.options,
+                          `Option ${slide.options.length + 1}`,
+                        ],
                       })
                     }
                   >
-                    <Trash2 size={13} />
+                    <Plus size={15} />
+                    Add an option
                   </button>
-                </div>
-              ))}
-              <button
-                className="text-button"
-                disabled={slide.options.length >= 12}
-                onClick={() =>
-                  patch({
-                    mapCountries:
-                      slide.kind === "map"
-                        ? [...(slide.mapCountries || []), ""]
-                        : slide.mapCountries,
-                    options: [
-                      ...slide.options,
-                      `Option ${slide.options.length + 1}`,
-                    ],
-                  })
-                }
-              >
-                <Plus size={15} />
-                Add an option
-              </button>
-              <label>
-                Answering window (seconds)
-                <input
-                  type="number"
-                  min={5}
-                  max={300}
-                  value={slide.duration}
-                  onChange={(e) => patch({ duration: Number(e.target.value) })}
-                />
-              </label>
-            </>
-          )}
-          {["question", "map"].includes(slide.kind) && (
-            <>
-              <label>
-                Scoring
-                <select
-                  value={slide.scoring}
-                  onChange={(e) =>
-                    patch({ scoring: e.target.value as Slide["scoring"] })
-                  }
-                >
-                  <option value="speed">Speed · 1,000 to 500 points</option>
-                  <option value="fixed">Fixed · 1,000 points</option>
-                </select>
-              </label>
-              <label>
-                Delivery
-                <select
-                  value={slide.delivery}
-                  onChange={(e) =>
-                    patch({ delivery: e.target.value as Slide["delivery"] })
-                  }
-                >
-                  <option value="single">One question at a time</option>
-                  <option value="round">
-                    Whole consecutive question segment
-                  </option>
-                </select>
-              </label>
-              {slide.delivery === "round" && (
-                <p className="muted">
-                  Consecutive questions in this segment share this answering
-                  window and use fixed points.
-                </p>
+                  <label>
+                    Answering window (seconds)
+                    <input
+                      type="number"
+                      min={5}
+                      max={300}
+                      value={slide.duration}
+                      onChange={(e) =>
+                        patch({ duration: Number(e.target.value) })
+                      }
+                    />
+                  </label>
+                </>
               )}
-            </>
+              {["question", "map"].includes(slide.kind) && (
+                <>
+                  <label>
+                    Scoring
+                    <select
+                      value={slide.scoring}
+                      onChange={(e) =>
+                        patch({ scoring: e.target.value as Slide["scoring"] })
+                      }
+                    >
+                      <option value="speed">Speed · 1,000 to 500 points</option>
+                      <option value="fixed">Fixed · 1,000 points</option>
+                    </select>
+                  </label>
+                  <label>
+                    Delivery
+                    <select
+                      value={slide.delivery}
+                      onChange={(e) =>
+                        patch({ delivery: e.target.value as Slide["delivery"] })
+                      }
+                    >
+                      <option value="single">One question at a time</option>
+                      <option value="round">
+                        Whole consecutive question segment
+                      </option>
+                    </select>
+                  </label>
+                  {slide.delivery === "round" && (
+                    <p className="muted">
+                      Consecutive questions in this segment share this answering
+                      window and use fixed points.
+                    </p>
+                  )}
+                </>
+              )}
+              {slide.kind === "preference" && (
+                <label>
+                  Voting format
+                  <select
+                    value={slide.preferenceMode}
+                    onChange={(e) =>
+                      patch({
+                        preferenceMode: e.target
+                          .value as Slide["preferenceMode"],
+                      })
+                    }
+                  >
+                    <option value="single">Pick one favourite</option>
+                    <option value="allocation">Allocate 100 points</option>
+                  </select>
+                </label>
+              )}
+            </fieldset>
           )}
-          {slide.kind === "preference" && (
+          <fieldset className="settings-section">
+            <legend>Host notes</legend>
             <label>
-              Voting format
-              <select
-                value={slide.preferenceMode}
-                onChange={(e) =>
-                  patch({
-                    preferenceMode: e.target.value as Slide["preferenceMode"],
-                  })
-                }
-              >
-                <option value="single">Pick one favourite</option>
-                <option value="allocation">Allocate 100 points</option>
-              </select>
+              Private host notes
+              <textarea
+                rows={4}
+                value={slide.notes}
+                onChange={(e) => patch({ notes: e.target.value })}
+              />
             </label>
-          )}
-          <div className="settings-divider" />
-          <label>
-            Private host notes
-            <textarea
-              rows={4}
-              value={slide.notes}
-              onChange={(e) => patch({ notes: e.target.value })}
-            />
-          </label>
+          </fieldset>
         </aside>
       </div>
       {preview && (
@@ -762,6 +811,12 @@ export function Editor({
             upload={(f) => void upload(f, "deck")}
           />
           <TextSettings
+            value={draft.settings || {}}
+            patch={(v) =>
+              change({ ...draft, settings: { ...draft.settings, ...v } })
+            }
+          />
+          <GraphSettings
             value={draft.settings || {}}
             patch={(v) =>
               change({ ...draft, settings: { ...draft.settings, ...v } })

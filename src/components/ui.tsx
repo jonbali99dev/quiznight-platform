@@ -4,12 +4,10 @@ import { ArrowUpRight, Coffee, X } from "lucide-react";
 export function Brand() {
   return (
     <a href="/" className="brand">
-      <span className="brand-mark">
-        <Coffee size={22} />
-      </span>
+      <span className="brand-symbol" aria-hidden="true" />
       <span>
-        slurpsup<span className="brand-dot">.</span>
-        <small>QUIZ NIGHT STUDIO</small>
+        SlurpsUp
+        <small>STUDIO</small>
       </span>
     </a>
   );

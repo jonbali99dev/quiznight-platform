@@ -177,6 +177,7 @@ export function Host({ id }: { id: string }) {
             joinUrl={`${origin}/join?code=${s.code}`}
             standings={s.phase === "revealed" ? s.standings : []}
             revealed={s.phase === "revealed"}
+            resultsVisible={["revealing", "revealed"].includes(s.phase)}
             results={s.results}
           />
           <div className="host-controls">
@@ -185,7 +186,7 @@ export function Host({ id }: { id: string }) {
               disabled={
                 busy ||
                 s.index === 0 ||
-                ["answering", "countdown"].includes(s.phase) ||
+                ["answering", "countdown", "revealing"].includes(s.phase) ||
                 finished
               }
               onClick={() => void command("goto", { index: s.index - 1 })}
@@ -243,14 +244,17 @@ export function Host({ id }: { id: string }) {
                     disabled={
                       busy ||
                       s.phase === "revealed" ||
+                      s.phase === "revealing" ||
                       (slide.kind !== "leaderboard" && !s.attempt)
                     }
                     onClick={() => void command("reveal")}
                   >
                     <Trophy size={17} />
-                    {slide.kind === "leaderboard"
-                      ? "Reveal standings"
-                      : "Reveal results"}
+                    {s.phase === "revealing"
+                      ? "Revealing…"
+                      : slide.kind === "leaderboard"
+                        ? "Reveal standings"
+                        : "Reveal results"}
                   </button>
                 )}
             </div>
@@ -259,7 +263,7 @@ export function Host({ id }: { id: string }) {
               disabled={
                 busy ||
                 nextIndex >= s.slideCount ||
-                ["answering", "countdown"].includes(s.phase) ||
+                ["answering", "countdown", "revealing"].includes(s.phase) ||
                 finished
               }
               onClick={() => void command("goto", { index: nextIndex })}
@@ -294,7 +298,8 @@ export function Host({ id }: { id: string }) {
                 key={item.id}
                 className={i === s.index ? "active" : ""}
                 disabled={
-                  ["answering", "countdown"].includes(s.phase) || finished
+                  ["answering", "countdown", "revealing"].includes(s.phase) ||
+                  finished
                 }
                 onClick={() => void command("goto", { index: i })}
               >
@@ -413,7 +418,9 @@ export function Host({ id }: { id: string }) {
           <button
             className="button dark wide"
             disabled={
-              finished || busy || ["answering", "countdown"].includes(s.phase)
+              finished ||
+              busy ||
+              ["answering", "countdown", "revealing"].includes(s.phase)
             }
             onClick={() => {
               if (confirm("Finish this night and publish final standings?"))

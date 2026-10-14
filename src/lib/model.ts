@@ -53,6 +53,9 @@ export const slideSchema = z
     brand: z.string().max(120).optional(),
     footer: z.string().max(300).optional(),
     showTimer: z.boolean().optional(),
+    showTitle: z.boolean().optional(),
+    showBody: z.boolean().optional(),
+    showLabels: z.boolean().optional(),
     mapCountries: z
       .array(z.string().regex(/^\d{3}$/))
       .max(12)
@@ -100,6 +103,8 @@ export type PresentationSettings = {
   backgroundImage?: string;
   textColor?: string;
   accentColor?: string;
+  chartColors?: string[];
+  motion?: "system" | "animated" | "reduced";
   font?: "sans" | "serif";
   brand?: string;
 };
@@ -140,7 +145,8 @@ export type SessionState = {
   code: string;
   mode: "team" | "solo";
   status: "lobby" | "live" | "finished";
-  phase: "ready" | "countdown" | "answering" | "closed" | "revealed";
+  phase:
+    "ready" | "countdown" | "answering" | "closed" | "revealing" | "revealed";
   index: number;
   slide: PublicSlide;
   settings?: PresentationSettings;
@@ -150,6 +156,7 @@ export type SessionState = {
   serverTime: string;
   openedAt: string | null;
   deadline: string | null;
+  revealAt?: string | null;
   attempt: string | null;
   registrationOpen: boolean;
   standings: Standing[];

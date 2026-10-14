@@ -14,12 +14,12 @@ declare hostid text='00000000-0000-4000-8000-000000000001';
  pid text='00000000-0000-4000-8000-000000000103';
  bid text='00000000-0000-4000-8000-000000000104';
  did text='00000000-0000-4000-8000-000000000100';
- slides jsonb; q jsonb; saved jsonb; created jsonb; sid text; code text; aid text; state jsonb; result jsonb; failed boolean; i integer; original bigint;
+ slides jsonb; q jsonb; saved jsonb; created jsonb; sid text; code text; aid text; state jsonb; result jsonb; failed boolean; i integer; original bigint; existing jsonb;
 begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',hostid,'role','authenticated')::text,true);
  q=jsonb_build_object('id',qid,'kind','question','title','Which answer?','body','','notes','SECRET HOST NOTE','image','media:'||hostid||'/current.png','segment','Round 1','options',jsonb_build_array('Correct','Incorrect'),'correct',jsonb_build_array(0),'duration',30,'scoring','speed','delivery','single','theme','cream','preferenceMode','single');
  slides=jsonb_build_array(q,q||jsonb_build_object('id',q2id,'delivery','round','image','media:'||hostid||'/future.png'),q||jsonb_build_object('id',q3id),q||jsonb_build_object('id',pid,'kind','preference','preferenceMode','allocation'),q||jsonb_build_object('id',bid,'kind','leaderboard'));
- saved=public.quiz_api('save_deck',jsonb_build_object('deck',jsonb_build_object('id',did,'title','Rollback test','slides',slides,'settings',jsonb_build_object('background','#123456','backgroundImage','media:'||hostid||'/global.png'),'revision',0)));
+ saved=public.quiz_api('save_deck',jsonb_build_object('deck',jsonb_build_object('id',did,'title','Rollback test','slides',slides,'settings',jsonb_build_object('background','#123456','backgroundImage','media:'||hostid||'/global.png','chartColors',jsonb_build_array('#795ad6','#dca145','#319e90','#e47987','#508ccb'),'motion','animated'),'revision',0)));
  assert (saved->>'revision')::integer=1,'Deck creation failed';assert saved->'settings'->>'background'='#123456','Deck settings not saved';
  created=public.quiz_api('create_session',jsonb_build_object('deckId',did,'title','Rollback test night','mode','team'));sid=created->>'id';code=created->>'code';
  -- Fifty independently identified team entries, one after another. This is
@@ -30,6 +30,9 @@ begin
  end loop;
  state=public.quiz_api('state',jsonb_build_object('id',sid));assert (state->>'entryCount')::integer=50,'Expected fifty entries';
  assert state->'settings'->>'background'='#123456','Session lost appearance snapshot';assert quiz_private.can_read_media(hostid||'/global.png'),'Global background inaccessible';
+ assert saved->'settings'->'chartColors'=state->'settings'->'chartColors','Session lost the saved graph palette';
+ assert state->'settings'->'chartColors'->>0='#795ad6','Graph palette did not persist';
+ assert state->'settings'->>'motion'='animated','Session lost animation setting';
  assert jsonb_array_length(state->'slide'->'options')=0,'Choices exposed before Play';
  assert quiz_private.can_read_media(hostid||'/current.png'),'Current image inaccessible';assert not quiz_private.can_read_media(hostid||'/future.png'),'Future image exposed';
  assert not (state->'slide' ? 'correct'),'Answer key leaked';assert not (state->'slide' ? 'notes'),'Notes leaked';assert not (state ? 'slides'),'Future deck leaked';assert jsonb_array_length(state->'standings')=0,'Unreleased standings leaked';
@@ -82,9 +85,20 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub','00000000-0000-4000-8000-000000000003','role','authenticated')::text,true);
  failed=false;begin perform public.quiz_api('answer',jsonb_build_object('id',sid,'attempt',aid,'slideId',qid,'answer',0));exception when raise_exception then failed=true;end;assert failed,'Closed question accepted an answer';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',hostid,'role','authenticated')::text,true);
+ state=public.quiz_api('state',jsonb_build_object('id',sid));assert not (state ? 'results'),'Counts appeared before host reveal';
  perform public.quiz_api('host_action',jsonb_build_object('id',sid,'command','reveal'));
+ state=public.quiz_api('state',jsonb_build_object('id',sid));assert state->>'phase'='revealing','Expected answer-count stage';
+ assert extract(epoch from((state->>'revealAt')::timestamptz-(state->>'serverTime')::timestamptz)) between 2.9 and 3,'Reveal buffer should be three seconds';
+ existing=state->'revealAt';
+ perform public.quiz_api('host_action',jsonb_build_object('id',sid,'command','reveal'));
+ state=public.quiz_api('state',jsonb_build_object('id',sid));assert state->'revealAt'=existing,'Repeated reveal restarted the timer';
+ failed=false;begin perform public.quiz_api('host_action',jsonb_build_object('id',sid,'command','goto','index',1));exception when raise_exception then failed=true;end;assert failed,'Navigation interrupted the reveal';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',playerid,'role','authenticated')::text,true);
- state=public.quiz_api('state',jsonb_build_object('id',sid));assert state->'slide' ? 'correct','Correct answer absent after reveal';assert (state->'myAnswers'->0->>'points')::integer between 500 and 1000,'Speed score out of range';
+ state=public.quiz_api('state',jsonb_build_object('id',sid));assert not(state->'slide' ? 'correct'),'Answer key leaked during count animation';assert state->'myAnswers'->0->'points'='null'::jsonb,'Score leaked during count animation';assert state->'results'->0->>'total'='1','Count stage missing votes';
+ execute 'reset role';
+ update quiz_private.sessions set reveal_at=clock_timestamp()-interval '1 millisecond' where id=sid::uuid;
+ execute 'set local role authenticated';
+ state=public.quiz_api('state',jsonb_build_object('id',sid));assert state->>'phase'='revealed','Correct answer did not auto-reveal';assert state->'slide' ? 'correct','Correct answer absent after reveal';assert (state->'myAnswers'->0->>'points')::integer between 500 and 1000,'Speed score out of range';
  -- Voiding removes points but retains audit history; restarting gets a new ID.
  perform set_config('request.jwt.claims',jsonb_build_object('sub',hostid,'role','authenticated')::text,true);
  perform public.quiz_api('host_action',jsonb_build_object('id',sid,'command','void'));
@@ -109,6 +123,13 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',hostid,'role','authenticated')::text,true);
  state=public.quiz_api('state',jsonb_build_object('id',sid));assert state->'responses'->0->>'points'='1000','Round delivery did not use fixed scoring';assert state->>'answeredCount'='1','Completed segment not counted';
  perform public.quiz_api('host_action',jsonb_build_object('id',sid,'command','close'));
+ perform public.quiz_api('host_action',jsonb_build_object('id',sid,'command','reveal'));
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',playerid,'role','authenticated')::text,true);
+ state=public.quiz_api('state',jsonb_build_object('id',sid));assert state->>'phase'='revealing','Round reveal skipped the count stage';
+ assert not exists(select 1 from jsonb_array_elements(state->'roundSlides') item where item ? 'correct'),'Round answer keys leaked during animation';
+ execute 'reset role';update quiz_private.sessions set reveal_at=clock_timestamp()-interval '1 millisecond' where id=sid::uuid;execute 'set local role authenticated';
+ state=public.quiz_api('state',jsonb_build_object('id',sid));assert not exists(select 1 from jsonb_array_elements(state->'roundSlides') item where not(item ? 'correct')),'Round keys not revealed together';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',hostid,'role','authenticated')::text,true);
  perform public.quiz_api('host_action',jsonb_build_object('id',sid,'command','goto','index',3));
  perform public.quiz_api('host_action',jsonb_build_object('id',sid,'command','begin'));
  state=public.quiz_api('state',jsonb_build_object('id',sid));aid=state->>'attempt';

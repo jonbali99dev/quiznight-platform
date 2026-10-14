@@ -92,6 +92,7 @@ test("studio has no horizontal overflow on a narrow screen", async ({
   ).toBe(true);
   await page.screenshot({
     path: "test-results/studio-mobile.png",
+    caret: "initial",
     fullPage: true,
   });
 });
@@ -154,7 +155,7 @@ test("participant can join and lock a single answer without exposing its score",
   await page.goto("/join?code=ABC123");
   await page.getByLabel("Team name", { exact: true }).fill("The Bean Team");
   await page.getByLabel("Player 1", { exact: true }).fill("Jo");
-  await page.getByRole("button", { name: "Let’s do this" }).click();
+  await page.getByRole("button", { name: "Join game" }).click();
   await expect(page.getByRole("heading", { name: slide.title })).toBeVisible();
   await page.getByRole("button", { name: /Blueberries/ }).click();
 
@@ -218,7 +219,13 @@ test("preview keeps every slide at 16:9 and hides choices until its countdown fi
   });
   await expect(dialog.locator(".slide-option.correct")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Reveal", exact: true }).click();
-  await expect(dialog.locator(".slide-option.correct")).toHaveCount(1);
+  await expect(
+    dialog.getByRole("list", { name: "Answer distribution" }),
+  ).toBeVisible();
+  await expect(dialog.locator(".bar-fill.correct")).toHaveCount(0);
+  await expect(dialog.locator(".bar-fill.correct")).toHaveCount(1, {
+    timeout: 5000,
+  });
   await page.screenshot({
     path: "test-results/presentation-preview.png",
     fullPage: true,
@@ -284,6 +291,7 @@ test("phone controller starts a countdown and reveals scored results", async ({
   await page.route("**/auth/v1/user", (r) => r.fulfill({ json: user }));
   let phase: SessionState["phase"] = "ready";
   let opened = 0;
+  let revealAt = 0;
   await page.route("**/rest/v1/rpc/quiz_api", (r) => {
     const { action, payload } = r.request().postDataJSON();
     if (action === "host_action") {
@@ -292,10 +300,18 @@ test("phone controller starts a countdown and reveals scored results", async ({
         opened = Date.now() + 3000;
       }
       if (payload.command === "close") phase = "closed";
-      if (payload.command === "reveal") phase = "revealed";
+      if (payload.command === "reveal") {
+        phase = "revealing";
+        revealAt = Date.now() + 3000;
+      }
       return r.fulfill({ json: { ok: true } });
     }
     const s = liveState(phase);
+    if (phase === "revealing" && Date.now() >= revealAt) {
+      phase = "revealed";
+      s.phase = phase;
+    }
+    s.revealAt = revealAt ? new Date(revealAt).toISOString() : null;
     if (phase === "countdown" && Date.now() >= opened) {
       phase = "answering";
       s.phase = phase;
@@ -305,6 +321,12 @@ test("phone controller starts a countdown and reveals scored results", async ({
     s.attempt = opened ? "attempt" : null;
     if (["ready", "countdown"].includes(s.phase)) s.slide.options = [];
     if (s.phase === "revealed") s.slide.correct = [0];
+    if (["revealing", "revealed"].includes(s.phase))
+      s.results = [
+        { option: 0, total: 5 },
+        { option: 1, total: 2 },
+        { option: 2, total: 1 },
+      ];
     return r.fulfill({ json: s });
   });
   await page.goto(`/controller/${deck.id}`);
@@ -320,7 +342,16 @@ test("phone controller starts a countdown and reveals scored results", async ({
   await page
     .getByRole("button", { name: "Reveal results", exact: true })
     .click();
-  await expect(page.locator(".slide-option.correct")).toHaveCount(1);
+  await expect(
+    page.getByRole("list", { name: "Answer distribution" }),
+  ).toBeVisible();
+  await expect(page.locator(".bar-fill.correct")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Next", exact: true }),
+  ).toBeDisabled();
+  await expect(page.locator(".bar-fill.correct")).toHaveCount(1, {
+    timeout: 5000,
+  });
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -400,4 +431,646 @@ test("picture layouts stay inside the fixed canvas", async ({ page }) => {
       frame!.y + frame!.height + 1,
     );
   }
+});
+
+test("editor sections keep image controls together and allow image-only slides", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  for (const name of [
+    "Layout",
+    "Title & text",
+    "Image",
+    "Quiz & parameters",
+    "Host notes",
+  ]) {
+    if (name === "Quiz & parameters")
+      await page
+        .getByRole("combobox", { name: "Slide type", exact: true })
+        .selectOption("question");
+    await expect(page.getByRole("group", { name, exact: true })).toBeVisible();
+  }
+  const imageGroup = page.getByRole("group", { name: "Image", exact: true });
+  await expect(
+    imageGroup.getByRole("combobox", { name: "Image layout", exact: true }),
+  ).toBeVisible();
+  await imageGroup
+    .getByRole("button", { name: "Image only", exact: true })
+    .click();
+  await expect(page.locator(".editor-canvas h1")).toHaveCount(0);
+  await expect(
+    page.locator(".editor-canvas .slide-body,.editor-canvas .slide-top"),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Headline", exact: true }),
+  ).not.toBeEmpty();
+  await page
+    .getByRole("checkbox", { name: "Show title on slide", exact: true })
+    .check();
+  await expect(page.locator(".editor-canvas h1")).toBeVisible();
+});
+
+test("venue map fills the slide, uses dots and reveals country names", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("map");
+  await page
+    .getByRole("textbox", { name: "Headline", exact: true })
+    .fill("Find Honduras");
+  await page
+    .getByRole("textbox", { name: "Supporting text", exact: true })
+    .fill("");
+  const frame = await page.locator(".editor-canvas .slide-frame").boundingBox();
+  const map = await page.locator(".editor-canvas .country-map").boundingBox();
+  expect(map!.width).toBeCloseTo(frame!.width, 0);
+  expect(map!.height).toBeCloseTo(frame!.height, 0);
+  await expect(page.locator(".editor-canvas .map-dot")).toHaveCount(4);
+  await expect(page.locator(".editor-canvas .slide-option")).toHaveCount(0);
+  await expect(page.locator(".editor-canvas .map-labels")).toHaveCount(0);
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await dialog.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(dialog.locator(".map-dot")).toHaveCount(4, { timeout: 5000 });
+  await dialog.getByRole("button", { name: "Reveal", exact: true }).click();
+  await expect(dialog.locator(".map-labels")).toHaveCount(0);
+  await expect(dialog.locator(".map-labels")).toContainText("Honduras", {
+    timeout: 5000,
+  });
+  await expect(dialog.locator("path.correct")).toHaveCount(1);
+  await page.screenshot({
+    path: "test-results/map-full-slide.png",
+    fullPage: true,
+  });
+});
+
+test("join preview centres its QR, code and address", async ({ page }) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("join");
+  await page
+    .getByRole("textbox", { name: "Headline", exact: true })
+    .fill("Join the game");
+  await page
+    .getByRole("textbox", { name: "Supporting text", exact: true })
+    .fill("");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  const frame = await dialog.locator(".slide-frame").boundingBox();
+  for (const selector of [".join-qr", ".slide-join strong", ".slide-join p"]) {
+    const box = await dialog.locator(selector).boundingBox();
+    expect(box!.x + box!.width / 2).toBeCloseTo(frame!.x + frame!.width / 2, 0);
+  }
+  await page.screenshot({
+    path: "test-results/join-centred.png",
+    fullPage: true,
+  });
+});
+
+test("venue bars appear only for the staged reveal and reduced motion preserves results", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    session,
+  );
+  let stage: SessionState["phase"] = "answering";
+  let revealAt = 0;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    if (stage === "revealing" && Date.now() >= revealAt) stage = "revealed";
+    const state = liveState(stage);
+    state.revealAt = revealAt ? new Date(revealAt).toISOString() : null;
+    if (["revealing", "revealed"].includes(stage))
+      state.results = [
+        { option: 0, total: 5 },
+        { option: 1, total: 2 },
+        { option: 2, total: 1 },
+      ];
+    if (stage === "revealed") state.slide.correct = [0];
+    return r.fulfill({ json: state });
+  });
+  await page.goto(`/display/${deck.id}?token=display-token`);
+  await expect(page.locator(".slide-option")).toHaveCount(3);
+  await expect(
+    page.getByRole("list", { name: "Answer distribution" }),
+  ).toHaveCount(0);
+  stage = "closed";
+  await page.reload();
+  await expect(
+    page.getByRole("list", { name: "Answer distribution" }),
+  ).toHaveCount(0);
+  stage = "revealing";
+  revealAt = Date.now() + 3000;
+  await page.reload();
+  await expect(
+    page.getByRole("list", { name: "Answer distribution" }),
+  ).toBeVisible();
+  await expect(page.locator(".bar-fill.correct")).toHaveCount(0);
+  await expect(page.locator(".bar-fill").first()).toHaveCSS(
+    "animation-name",
+    "none",
+  );
+  await expect(page.locator(".bar-fill.correct")).toHaveCount(1, {
+    timeout: 5000,
+  });
+  await expect(
+    page.getByRole("listitem", { name: /Blueberries.*5 answers, correct/ }),
+  ).toBeVisible();
+  await page.screenshot({ path: "test-results/venue-bars.png" });
+});
+
+test("vote bars grow from a shared baseline even with wrapped labels", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    session,
+  );
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const state = liveState("revealed");
+    state.slide.options = [
+      "Short",
+      "A much longer answer that wraps across several lines",
+      "None",
+    ];
+    state.slide.correct = [1];
+    state.results = [
+      { option: 0, total: 8 },
+      { option: 1, total: 4 },
+      { option: 2, total: 0 },
+    ];
+    return r.fulfill({ json: state });
+  });
+  await page.goto(`/display/${deck.id}?token=display-token`);
+  await expect(page.locator(".bar-fill")).toHaveCount(3);
+  // Isolate bar growth from the venue slide's own entrance translation.
+  await page
+    .locator(".slide-transition")
+    .evaluate((element) =>
+      element.getAnimations().forEach((animation) => animation.finish()),
+    );
+  const tracks = await page.locator(".bar-track").evaluateAll((elements) =>
+    elements.map((element) => {
+      const rect = element.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom };
+    }),
+  );
+  for (const track of tracks) {
+    expect(track.top).toBeCloseTo(tracks[0].top, 1);
+    expect(track.bottom).toBeCloseTo(tracks[0].bottom, 1);
+  }
+  const first = page.locator(".bar-fill").first();
+  const growth = await first.evaluate(async (element) => {
+    const animation = element.getAnimations()[0];
+    animation.pause();
+    const duration = Number(animation.effect!.getTiming().duration);
+    animation.currentTime = duration * 0.15;
+    await new Promise(requestAnimationFrame);
+    const early = element.getBoundingClientRect();
+    animation.finish();
+    await new Promise(requestAnimationFrame);
+    const final = element.getBoundingClientRect();
+    return {
+      early: early.height,
+      final: final.height,
+      bottomShift: early.bottom - final.bottom,
+    };
+  });
+  expect(growth.early).toBeGreaterThan(0);
+  expect(growth.early).toBeLessThan(growth.final * 0.8);
+  expect(growth.bottomShift).toBeCloseTo(0, 1);
+  await page
+    .locator(".bar-fill")
+    .evaluateAll((elements) =>
+      elements.forEach((element) =>
+        element.getAnimations().forEach((animation) => animation.finish()),
+      ),
+    );
+  const heights = await page
+    .locator(".bar-fill")
+    .evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().height),
+    );
+  expect(heights[1] / heights[0]).toBeCloseTo(0.5, 2);
+  expect(heights[2]).toBe(0);
+  const correct = page.getByRole("listitem", {
+    name: /longer answer.*4 answers, correct/,
+  });
+  await expect(correct.locator(".bar-heading")).toContainText("B");
+  await expect(correct.locator(".bar-heading")).toContainText("4");
+  await expect(correct.locator(".bar-heading svg")).toBeVisible();
+  await page.screenshot({ path: "test-results/venue-bars-aligned.png" });
+});
+
+test("leaderboard animation settles on the actual names, ranks and scores", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("leaderboard");
+  await page
+    .getByRole("textbox", { name: "Headline", exact: true })
+    .fill("Standings");
+  await page
+    .getByRole("textbox", { name: "Supporting text", exact: true })
+    .fill("");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await dialog
+    .getByRole("button", { name: "Reveal standings", exact: true })
+    .click();
+  await expect(dialog.locator(".standings > div")).toHaveCount(4);
+  await expect(dialog.locator(".standings > div").first()).toContainText(
+    "Bean Team",
+  );
+  await expect(dialog.locator(".score-bar-fill")).toHaveCount(4);
+  const growth = await dialog
+    .locator(".score-bar-fill")
+    .evaluateAll(async (elements) => {
+      const animations = elements.map((element) => element.getAnimations()[0]);
+      animations.forEach((animation) => {
+        animation.pause();
+        const timing = animation.effect!.getTiming();
+        animation.currentTime =
+          (timing.delay ?? 0) + Number(timing.duration) * 0.2;
+      });
+      await new Promise(requestAnimationFrame);
+      const early = elements.map(
+        (element) => element.getBoundingClientRect().width,
+      );
+      animations.forEach((animation) => animation.finish());
+      await new Promise(requestAnimationFrame);
+      const final = elements.map(
+        (element) => element.getBoundingClientRect().width,
+      );
+      return { early, final };
+    });
+  for (let i = 0; i < 4; i++) {
+    expect(growth.early[i]).toBeGreaterThan(0);
+    expect(growth.early[i]).toBeLessThan(growth.final[i] * 0.5);
+    expect(growth.final[i] / growth.final[0]).toBeCloseTo(
+      (4200 - i * 450) / 4200,
+      2,
+    );
+  }
+  await expect
+    .poll(
+      () =>
+        dialog
+          .locator(".standings > div")
+          .first()
+          .evaluate(
+            (element) =>
+              new DOMMatrixReadOnly(getComputedStyle(element).transform)
+                .isIdentity &&
+              element
+                .getAnimations({ subtree: true })
+                .every((animation) => animation.playState === "finished"),
+          ),
+      { timeout: 4000 },
+    )
+    .toBe(true);
+  await expect(dialog.locator(".standings > div").first()).toContainText(
+    "4,200",
+  );
+  await page.screenshot({
+    path: "test-results/leaderboard-settled.png",
+    fullPage: true,
+  });
+});
+
+test("venue standings keep each team's bar stable through polls and reduced motion", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    session,
+  );
+  let polls = 0;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    polls++;
+    const state = liveState("revealed");
+    state.slide = {
+      ...state.slide,
+      kind: "leaderboard",
+      title: "Standings",
+      body: "",
+    };
+    state.standings = [1000, 500, 0, -100].map((score, i) => ({
+      id: `team-${i}`,
+      name: `Team ${i + 1}`,
+      rank: i + 1,
+      score,
+    }));
+    state.entryCount = 4;
+    return r.fulfill({ json: state });
+  });
+  await page.goto(`/display/${deck.id}?token=display-token`);
+  await expect(page.locator(".score-bar-fill")).toHaveCount(4);
+  await page.locator(".score-bar-fill").evaluateAll((elements) => {
+    elements.forEach((element) => {
+      const animation = element.getAnimations()[0];
+      (element as HTMLElement & { savedAnimation?: Animation }).savedAnimation =
+        animation;
+      animation.finish();
+    });
+  });
+  await expect.poll(() => polls, { timeout: 6000 }).toBeGreaterThan(1);
+  expect(
+    await page
+      .locator(".score-bar-fill")
+      .evaluateAll((elements) =>
+        elements.every(
+          (element) =>
+            element.getAnimations()[0] ===
+            (element as HTMLElement & { savedAnimation?: Animation })
+              .savedAnimation,
+        ),
+      ),
+  ).toBe(true);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const selector of [".standings > div", ".score-bar-fill"]) {
+    await expect(page.locator(selector).first()).toHaveCSS(
+      "animation-name",
+      "none",
+    );
+  }
+  const widths = await page
+    .locator(".score-bar-fill")
+    .evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().width),
+    );
+  expect(widths[0]).toBeGreaterThan(0);
+  expect(widths[1] / widths[0]).toBeCloseTo(0.5, 2);
+  expect(widths.slice(2)).toEqual([0, 0]);
+  await expect(page.locator(".standings > div").last()).toContainText("-100");
+});
+
+test("quiz and standings reveals animate during natural playback", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("question");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await dialog.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(dialog.locator(".slide-option")).toHaveCount(4, {
+    timeout: 5000,
+  });
+  await dialog.getByRole("button", { name: "Reveal", exact: true }).click();
+  const bar = dialog.locator(".bar-fill").first();
+  const early = await bar.evaluate(
+    (element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).m22,
+  );
+  expect(early).toBeLessThan(0.9);
+  await expect
+    .poll(() =>
+      bar.evaluate(
+        (element) =>
+          new DOMMatrixReadOnly(getComputedStyle(element).transform).m22,
+      ),
+    )
+    .toBe(1);
+  await expect(dialog.locator(".correct-mark svg")).toHaveCount(1, {
+    timeout: 5000,
+  });
+  await dialog
+    .getByRole("button", { name: "Replay reveal", exact: true })
+    .click();
+  expect(
+    await bar.evaluate(
+      (element) =>
+        new DOMMatrixReadOnly(getComputedStyle(element).transform).m22,
+    ),
+  ).toBeLessThan(0.9);
+  await expect(dialog.locator(".correct-mark svg")).toHaveCount(0);
+  await expect(dialog.locator(".correct-mark svg")).toHaveCount(1, {
+    timeout: 5000,
+  });
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("leaderboard");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await dialog
+    .getByRole("button", { name: "Reveal standings", exact: true })
+    .click();
+  const scoreBar = dialog.locator(".score-bar-fill").first();
+  expect(
+    await scoreBar.evaluate(
+      (element) =>
+        new DOMMatrixReadOnly(getComputedStyle(element).transform).m11,
+    ),
+  ).toBeLessThan(0.9);
+  await expect
+    .poll(() =>
+      scoreBar.evaluate(
+        (element) =>
+          new DOMMatrixReadOnly(getComputedStyle(element).transform).m11,
+      ),
+    )
+    .toBe(1);
+});
+
+test("deck graph colours persist and explicit animations work on a reduced-motion device", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-host", JSON.stringify(s)),
+    session,
+  );
+  let saved = structuredClone(deck);
+  await page.route("**/auth/v1/user", (r) => r.fulfill({ json: user }));
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "library")
+      return r.fulfill({ json: { decks: [saved], sessions: [] } });
+    if (action === "save_deck") {
+      saved = { ...payload.deck, revision: saved.revision + 1 };
+      return r.fulfill({ json: saved });
+    }
+    return r.fulfill({ json: {} });
+  });
+  const palette = ["#795ad6", "#dca145", "#319e90", "#e47987", "#508ccb"];
+  await page.goto("/");
+  await page.getByRole("button", { name: "Edit deck", exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("question");
+  await page.getByRole("button", { name: "Deck style", exact: true }).click();
+  const style = page.getByRole("dialog", { name: "Deck style", exact: true });
+  for (let i = 0; i < 5; i++)
+    await style
+      .getByLabel(`Graph colour ${String.fromCharCode(65 + i)}`, {
+        exact: true,
+      })
+      .fill(palette[i]);
+  await style
+    .getByRole("combobox", { name: "Animations", exact: true })
+    .selectOption("animated");
+  await style.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(
+    page.getByText("All changes saved", { exact: true }),
+  ).toBeVisible();
+  expect(saved.settings?.chartColors).toEqual(palette);
+  expect(saved.settings?.motion).toBe("animated");
+  await page.reload();
+  await page.getByRole("button", { name: "Edit deck", exact: true }).click();
+  await page.getByRole("button", { name: "Deck style", exact: true }).click();
+  for (let i = 0; i < 5; i++)
+    await expect(
+      style.getByLabel(`Graph colour ${String.fromCharCode(65 + i)}`, {
+        exact: true,
+      }),
+    ).toHaveValue(palette[i]);
+  await style.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = page.getByRole("dialog", {
+    name: "Presentation preview",
+    exact: true,
+  });
+  await preview.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(preview.locator(".slide-option")).toHaveCount(4, {
+    timeout: 5000,
+  });
+  await preview.getByRole("button", { name: "Reveal", exact: true }).click();
+  const expectedColors = [
+    "rgb(121, 90, 214)",
+    "rgb(220, 161, 69)",
+    "rgb(49, 158, 144)",
+    "rgb(228, 121, 135)",
+  ];
+  await expect(preview.locator(".bar-fill").first()).toHaveCSS(
+    "animation-name",
+    "bars-rise",
+  );
+  for (let i = 0; i < 4; i++)
+    await expect(preview.locator(".bar-fill").nth(i)).toHaveCSS(
+      "background-color",
+      expectedColors[i],
+    );
+  await expect(preview.locator(".correct-mark svg")).toHaveCount(1, {
+    timeout: 5000,
+  });
+  const check = preview.locator(".bar-heading.correct .correct-mark");
+  await expect(check).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(check).toHaveCSS("border-radius", "0px");
+  const geometry = await check.evaluate((element) => {
+    const check = element.getBoundingClientRect();
+    const letter = element.previousElementSibling!.getBoundingClientRect();
+    const count = element.nextElementSibling!.getBoundingClientRect();
+    return {
+      letterRight: letter.right,
+      checkLeft: check.left,
+      checkRight: check.right,
+      countLeft: count.left,
+    };
+  });
+  expect(geometry.checkLeft).toBeGreaterThan(geometry.letterRight);
+  expect(geometry.countLeft).toBeGreaterThan(geometry.checkRight);
+  await expect(preview.locator(".bar-fill").first()).toHaveCSS(
+    "background-color",
+    expectedColors[0],
+  );
+  await page.screenshot({ path: "test-results/graph-palette-check.png" });
+  await preview.getByRole("button", { name: "Close", exact: true }).click();
+  for (const kind of ["preference", "leaderboard"]) {
+    await page
+      .getByRole("combobox", { name: "Slide type", exact: true })
+      .selectOption(kind);
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    if (kind === "leaderboard")
+      await preview
+        .getByRole("button", { name: "Reveal standings", exact: true })
+        .click();
+    const bars = preview.locator(
+      kind === "preference" ? ".preference-results .bar" : ".score-bar-fill",
+    );
+    expect(
+      await bars
+        .first()
+        .evaluate(
+          (element) =>
+            new DOMMatrixReadOnly(getComputedStyle(element).transform).m11,
+        ),
+    ).toBeLessThan(0.9);
+    await expect
+      .poll(() =>
+        bars
+          .first()
+          .evaluate(
+            (element) =>
+              new DOMMatrixReadOnly(getComputedStyle(element).transform).m11,
+          ),
+      )
+      .toBe(1);
+    for (let i = 0; i < 4; i++)
+      await expect(bars.nth(i)).toHaveCSS(
+        "background-color",
+        expectedColors[i],
+      );
+    await preview.getByRole("button", { name: "Close", exact: true }).click();
+  }
+});
+
+test("preview explains reduced motion instead of silently skipping animations", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Presentation preview" })
+      .getByRole("status"),
+  ).toHaveText("Animations are reduced. Change this in Deck style.");
+});
+
+test("Studio removes the redundant header bar and placeholder brand symbol", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Studio", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".topbar,.brand-mark,.brand-dot")).toHaveCount(0);
+  await expect(page.locator(".brand-symbol")).toHaveCSS(
+    "mask-image",
+    /slurpsup-spoon.svg/,
+  );
+  await page.screenshot({
+    path: "test-results/studio-brand.png",
+    caret: "initial",
+    fullPage: true,
+  });
+  await expect(
+    page.getByRole("button", { name: "Host settings", exact: true }),
+  ).toHaveCount(0);
 });

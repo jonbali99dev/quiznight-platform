@@ -1,5 +1,60 @@
 "use client";
 import type { PresentationSettings, Slide } from "@/lib/model";
+import { chartPalette, defaultChartColors } from "@/lib/chart-style";
+
+export function GraphSettings({
+  value,
+  patch,
+}: {
+  value: PresentationSettings;
+  patch: (v: Partial<PresentationSettings>) => void;
+}) {
+  const palette = chartPalette(value);
+  return (
+    <fieldset className="settings-section">
+      <legend>Graphs</legend>
+      <div className="graph-palette">
+        {palette.map((colour, i) => (
+          <label key={i}>
+            Colour {String.fromCharCode(65 + i)}
+            <input
+              type="color"
+              aria-label={`Graph colour ${String.fromCharCode(65 + i)}`}
+              value={colour}
+              onChange={(e) =>
+                patch({
+                  chartColors: palette.map((c, index) =>
+                    index === i ? e.target.value : c,
+                  ),
+                })
+              }
+            />
+          </label>
+        ))}
+      </div>
+      <button
+        className="text-button"
+        onClick={() => patch({ chartColors: [...defaultChartColors] })}
+      >
+        Reset graph colours
+      </button>
+      <label>
+        Animations
+        <select
+          value={value.motion || "system"}
+          onChange={(e) =>
+            patch({ motion: e.target.value as PresentationSettings["motion"] })
+          }
+        >
+          <option value="system">Use device setting</option>
+          <option value="animated">On</option>
+          <option value="reduced">Reduced</option>
+        </select>
+      </label>
+    </fieldset>
+  );
+}
+
 export function BackgroundSettings({
   value,
   patch,
@@ -119,40 +174,6 @@ export function SlideAppearance({
       {slide.inheritBackground === false && (
         <BackgroundSettings value={slide} patch={patch} upload={upload} />
       )}
-      <TextSettings value={slide} patch={patch} />
-      <button
-        className="text-button"
-        onClick={() =>
-          patch({
-            textColor: undefined,
-            accentColor: undefined,
-            font: undefined,
-            brand: undefined,
-          })
-        }
-      >
-        Use deck text settings
-      </button>
-      <label>
-        Title size
-        <input
-          type="number"
-          min={20}
-          max={90}
-          value={slide.titleSize || 44}
-          onChange={(e) => patch({ titleSize: Number(e.target.value) })}
-        />
-      </label>
-      <label>
-        Body size
-        <input
-          type="number"
-          min={12}
-          max={36}
-          value={slide.bodySize || 20}
-          onChange={(e) => patch({ bodySize: Number(e.target.value) })}
-        />
-      </label>
       <label>
         Padding
         <input
@@ -175,6 +196,26 @@ export function SlideAppearance({
           <option value="center">Centre</option>
         </select>
       </label>
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={slide.showTimer !== false}
+          onChange={(e) => patch({ showTimer: e.target.checked })}
+        />
+        Show timer
+      </label>
+    </details>
+  );
+}
+export function ImageSettings({
+  slide,
+  patch,
+}: {
+  slide: Slide;
+  patch: (v: Partial<Slide>) => void;
+}) {
+  return (
+    <div className="image-settings">
       <label>
         Image layout
         <select
@@ -191,7 +232,10 @@ export function SlideAppearance({
       <label>
         Image fit
         <select
-          value={slide.imageFit || "contain"}
+          value={
+            slide.imageFit ||
+            (slide.imageLayout === "fullscreen" ? "cover" : "contain")
+          }
           onChange={(e) =>
             patch({ imageFit: e.target.value as "contain" | "cover" })
           }
@@ -199,6 +243,54 @@ export function SlideAppearance({
           <option value="contain">Show whole image</option>
           <option value="cover">Fill and crop</option>
         </select>
+      </label>
+      <button
+        className="button secondary wide"
+        onClick={() =>
+          patch({
+            imageLayout: "fullscreen",
+            showTitle: false,
+            showBody: false,
+            showLabels: false,
+            showTimer: false,
+          })
+        }
+      >
+        Image only
+      </button>
+    </div>
+  );
+}
+export function SlideTextSettings({
+  slide,
+  patch,
+}: {
+  slide: Slide;
+  patch: (v: Partial<Slide>) => void;
+}) {
+  return (
+    <details>
+      <summary>Typography & labels</summary>
+      <TextSettings value={slide} patch={patch} />
+      <label>
+        Title size
+        <input
+          type="number"
+          min={20}
+          max={90}
+          value={slide.titleSize || 44}
+          onChange={(e) => patch({ titleSize: Number(e.target.value) })}
+        />
+      </label>
+      <label>
+        Body size
+        <input
+          type="number"
+          min={12}
+          max={36}
+          value={slide.bodySize || 20}
+          onChange={(e) => patch({ bodySize: Number(e.target.value) })}
+        />
       </label>
       <label>
         Footer
@@ -208,14 +300,19 @@ export function SlideAppearance({
           onChange={(e) => patch({ footer: e.target.value })}
         />
       </label>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={slide.showTimer !== false}
-          onChange={(e) => patch({ showTimer: e.target.checked })}
-        />
-        Show timer
-      </label>
+      <button
+        className="text-button"
+        onClick={() =>
+          patch({
+            textColor: undefined,
+            accentColor: undefined,
+            font: undefined,
+            brand: undefined,
+          })
+        }
+      >
+        Use deck text settings
+      </button>
     </details>
   );
 }

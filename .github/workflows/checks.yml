@@ -18,6 +18,8 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Browser checks
+        env:
+          QUIZ_TEST_SERVER: production
         run: |
           export QUIZ_BROWSER_PATH="$(node --input-type=module -e 'import {chromium} from "@playwright/test"; process.stdout.write(chromium.executablePath())')"
           npm run test:browser
