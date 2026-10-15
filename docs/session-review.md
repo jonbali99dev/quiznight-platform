@@ -32,7 +32,7 @@ validation, client rendering, dependencies, session refreshes and image requests
 No runtime dependency advisory was reported by `npm audit --omit=dev` at review.
 No privileged keys, dynamic code execution or unsafe HTML rendering were found
 in application source. Public publishable keys are intentional. Uploads are
-restricted to JPEG/PNG/WebP/GIF up to 8 MB; avatars are a fixed local allowlist.
+restricted to JPEG/PNG/WebP/GIF up to 8 MB; team identity uses a built-in character gallery or private compressed photos. Team uploads are bounded to one avatar path and one photo path per round, with a WebP-only 180 KB bucket limit and membership/ownership policies.
 Private database tables remain unavailable through direct client table access.
 
 Supabase advisors reported intentional deny-all RLS on eight private tables and

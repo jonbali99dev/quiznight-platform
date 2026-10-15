@@ -1,6 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { Deck, SessionState, Slide, Standing } from "@/lib/model";
+import type {
+  Deck,
+  SessionState,
+  Slide,
+  Standing,
+  RoundState,
+} from "@/lib/model";
+import { SpecialParticipant } from "./special-rounds";
+import { compactPhoto } from "@/lib/image-upload";
 import { SlideView } from "./slide-view";
 import { Brand, Modal } from "./ui";
 import { PreviewPhone, type PreviewAnswer } from "./preview-phone";
@@ -30,10 +38,130 @@ export function PresentationPreview({
     [publishedStandings, setPublishedStandings] = useState<Standing[]>([]),
     [shownStandings, setShownStandings] = useState<Standing[]>([]);
   const stage = useRef<HTMLDivElement>(null);
+  const [roundDrafts, setRoundDrafts] = useState<
+    Record<string, Partial<RoundState>>
+  >({});
+  const previewPhotos = useRef<string[]>([]);
+  useEffect(
+    () => () =>
+      previewPhotos.current.forEach((url) => URL.revokeObjectURL(url)),
+    [],
+  );
   const slide = deck.slides[index],
     scored = ["question", "map"].includes(slide.kind),
     leaderboard = slide.kind === "leaderboard",
     voting = slide.kind === "preference";
+  const special = [
+    "form",
+    "form-reveal",
+    "round-results",
+    "pour-submit",
+    "pour-vote",
+    "pour-results",
+  ].includes(slide.kind);
+  const specialResults = [
+    "form-reveal",
+    "round-results",
+    "pour-results",
+  ].includes(slide.kind);
+  const formSlide = deck.slides.find(
+    (s) => s.roundId === slide.roundId && s.kind === "form",
+  );
+  const roundDraft = roundDrafts[slide.roundId || ""] || {};
+  const roundData: RoundState = {
+    id: slide.roundId || "preview",
+    kind: slide.kind.startsWith("pour-") ? "pour" : "form",
+    stage:
+      phase === "revealed"
+        ? "revealed"
+        : slide.kind === "pour-vote"
+          ? "voting"
+          : "submissions",
+    submitted: false,
+    submittedCount: 0,
+    votedCount: 0,
+    gallery: examples
+      ? [1, 2, 3, 4].map((i) => ({
+          entryId: `example-${i}`,
+          number: i,
+          image: `/avatars/face-0${i}.svg`,
+        }))
+      : [],
+    standings:
+      phase === "revealed"
+        ? ["Your team", "Bloom Crew", "Coffee Club", "Team Espresso"].map(
+            (name, i) => ({
+              id: i ? `example-${i}` : "preview-team",
+              name,
+              rank: i + 1,
+              score: slide.kind.startsWith("pour-")
+                ? 10000 - i * 1000
+                : 2000 - i * 500,
+            }),
+          )
+        : [],
+    items: formSlide?.formItems?.map((item) =>
+      phase === "revealed"
+        ? item
+        : {
+            id: item.id,
+            title: item.title,
+            options: item.options,
+            points: item.points,
+          },
+    ),
+    ...roundDraft,
+  };
+  if (roundDraft.myPhoto)
+    roundData.gallery = [
+      {
+        entryId: "preview-team",
+        number: roundData.gallery.length + 1,
+        image: roundDraft.myPhoto,
+      },
+      ...roundData.gallery,
+    ];
+  if (phase === "revealed" && slide.kind.startsWith("pour-"))
+    roundData.standings = roundData.gallery.map((photo, i) => ({
+      id: photo.entryId,
+      name:
+        photo.entryId === "preview-team" ? "Your team" : `Team ${photo.number}`,
+      rank: i + 1,
+      score: Math.max(
+        0,
+        (deck.slides.find(
+          (s) => s.roundId === slide.roundId && s.kind === "pour-submit",
+        )?.awardStart ?? 10000) -
+          i *
+            (deck.slides.find(
+              (s) => s.roundId === slide.roundId && s.kind === "pour-submit",
+            )?.awardDrop ?? 1000),
+      ),
+    }));
+  const previewState = {
+    id: "preview",
+    title: deck.title,
+    code: "ABC123",
+    mode: "team",
+    status: "live",
+    phase,
+    index,
+    slide,
+    settings: deck.settings,
+    round: roundData,
+    roundSlides: [],
+    slideCount: deck.slides.length,
+    serverTime: new Date().toISOString(),
+    openedAt: null,
+    deadline: null,
+    attempt: null,
+    registrationOpen: true,
+    standings: [],
+    answeredCount: 0,
+    entryCount: 1,
+    myAnswers: [],
+    entry: { id: "preview-team", name: "Your team" },
+  } satisfies SessionState;
   useEffect(() => {
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
     const update = () => setDeviceReducedMotion(query.matches);
@@ -65,13 +193,13 @@ export function PresentationPreview({
           setAnsweringStartedAt(started);
           setPhase("answering");
           setPhaseEndsAt(started + slide.duration * 1000);
-        } else if (automatic && phase === "answering" && scored) {
+        } else if (automatic && phase === "answering" && (scored || special)) {
           setCloseReason("time");
           setPhase("celebrating");
           setPhaseEndsAt(Date.now() + 2000);
         } else if (phase === "celebrating") {
-          setPhase("revealing");
-          setPhaseEndsAt(Date.now() + 3000);
+          setPhase(special ? "closed" : "revealing");
+          setPhaseEndsAt(special ? null : Date.now() + 3000);
         } else {
           setPhase(phase === "revealing" ? "revealed" : "closed");
           setPhaseEndsAt(null);
@@ -81,7 +209,7 @@ export function PresentationPreview({
     tick();
     const timer = setInterval(tick, 100);
     return () => clearInterval(timer);
-  }, [phase, phaseEndsAt, slide.duration, automatic, scored]);
+  }, [phase, phaseEndsAt, slide.duration, automatic, scored, special]);
   function submit(answerSlide: Slide, answer: number | number[]) {
     if (phase !== "answering") return;
     setAnswers((saved) =>
@@ -162,6 +290,7 @@ export function PresentationPreview({
               revealed={phase === "revealed"}
               resultsVisible={["revealing", "revealed"].includes(phase)}
               results={results}
+              round={roundData}
               responseCounter={
                 scored && phase === "answering" ? (
                   <ResponseCounter
@@ -194,18 +323,51 @@ export function PresentationPreview({
           <h3>Phone screen</h3>
           <div className="preview-phone">
             <Brand />
-            {phoneSlides.map((s) => (
-              <PreviewPhone
-                key={`${s.id}:${replay}`}
-                slide={s}
-                phase={phase}
-                count={count}
-                answer={answers[s.id]}
-                onSubmit={(answer) => submit(s, answer)}
-                standings={shownStandings}
-                fixedScoring={scored && slide.delivery === "round"}
+            {special ? (
+              <SpecialParticipant
+                key={`${slide.id}:${replay}`}
+                state={previewState}
+                refresh={async () => {}}
+                onPhoto={async (file) => {
+                  const blob = await compactPhoto(file);
+                  const url = URL.createObjectURL(blob);
+                  previewPhotos.current.push(url);
+                  return url;
+                }}
+                onSave={async (action, payload) => {
+                  setRoundDrafts((saved) => ({
+                    ...saved,
+                    [slide.roundId!]: {
+                      ...saved[slide.roundId!],
+                      ...(action === "round_vote"
+                        ? { ballot: payload.choices as string[] }
+                        : {
+                            submitted: true,
+                            ...(payload.photo
+                              ? { myPhoto: payload.photo as string }
+                              : { myForm: payload.answers as number[] }),
+                          }),
+                    },
+                  }));
+                  setCloseReason("all");
+                  setPhase("celebrating");
+                  setPhaseEndsAt(Date.now() + 2000);
+                }}
               />
-            ))}
+            ) : (
+              phoneSlides.map((s) => (
+                <PreviewPhone
+                  key={`${s.id}:${replay}`}
+                  slide={s}
+                  phase={phase}
+                  count={count}
+                  answer={answers[s.id]}
+                  onSubmit={(answer) => submit(s, answer)}
+                  standings={shownStandings}
+                  fixedScoring={scored && slide.delivery === "round"}
+                />
+              ))
+            )}
           </div>
         </section>
       </div>
@@ -220,13 +382,24 @@ export function PresentationPreview({
         <span>
           {index + 1} / {deck.slides.length}
         </span>
-        {(scored || leaderboard || voting) && (
+        {(scored || leaderboard || voting || special) && (
           <button
             className="button primary"
             disabled={["countdown", "celebrating", "revealing"].includes(phase)}
             onClick={() => {
               if (phase === "revealed") setReplay((n) => n + 1);
-              if (leaderboard) {
+              if (special) {
+                if (specialResults) {
+                  setPhase("revealing");
+                  setPhaseEndsAt(Date.now() + 3000);
+                } else if (phase === "ready") {
+                  setPhase("answering");
+                  setPhaseEndsAt(Date.now() + slide.duration * 1000);
+                } else {
+                  setPhase("celebrating");
+                  setPhaseEndsAt(Date.now() + 2000);
+                }
+              } else if (leaderboard) {
                 if (phase !== "revealed") {
                   const standings = [
                     "Bean Team",
@@ -279,15 +452,21 @@ export function PresentationPreview({
                 ? phase === "answering"
                   ? "Close voting"
                   : "Open voting"
-                : leaderboard
-                  ? "Reveal standings"
-                  : phase === "revealing"
-                    ? "Revealing…"
-                    : phase === "ready"
+                : specialResults
+                  ? "Reveal round results"
+                  : special
+                    ? phase === "ready"
                       ? "Play"
-                      : phase === "countdown"
-                        ? count
-                        : "Reveal"}
+                      : "Close submissions"
+                    : leaderboard
+                      ? "Reveal standings"
+                      : phase === "revealing"
+                        ? "Revealing…"
+                        : phase === "ready"
+                          ? "Play"
+                          : phase === "countdown"
+                            ? count
+                            : "Reveal"}
           </button>
         )}
         <button

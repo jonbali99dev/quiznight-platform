@@ -13,7 +13,7 @@ export function PhoneQuestion({
   onMapChoose,
 }: {
   slide: PublicSlide;
-  children: ReactNode;
+  children?: ReactNode;
   mediaRole?: "host" | "player";
   mapDisabled?: boolean;
   onMapChoose?: (option: number) => void;
@@ -24,8 +24,8 @@ export function PhoneQuestion({
         {slide.segment}
         {slide.kind === "preference" ? "Favourite vote" : ""}
       </span>
-      <h1>{slide.title}</h1>
-      {slide.body && <p>{slide.body}</p>}
+      {slide.showTitle !== false && <h1>{slide.title}</h1>}
+      {slide.showBody !== false && slide.body && <p>{slide.body}</p>}
       {slide.image && (
         <Media image={slide.image} alt={slide.title} role={mediaRole} />
       )}

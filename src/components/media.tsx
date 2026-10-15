@@ -20,19 +20,21 @@ export function Media({
     let alive = true;
     setError(false);
     setUrl("");
-    if (!image.startsWith("media:")) {
-      if (safeImage(image)) setUrl(image);
+    const teamMedia = image.startsWith("team-media:");
+    if (!image.startsWith("media:") && !teamMedia) {
+      if (safeImage(image) || image.startsWith("blob:")) setUrl(image);
       return;
     }
-    const path = image.slice(6),
-      key = `${role}:${path}`,
+    const path = image.slice(teamMedia ? 11 : 6),
+      bucket = teamMedia ? "quiz-team-media" : "quiz-media",
+      key = `${role}:${bucket}:${path}`,
       cached = urls.get(key);
     if (cached && cached.expires > Date.now()) {
       setUrl(cached.url);
       return;
     }
     void client(role)
-      .storage.from("quiz-media")
+      .storage.from(bucket)
       .createSignedUrl(path, 3600)
       .then(({ data, error }) => {
         if (!alive) return;
@@ -52,6 +54,9 @@ export function Media({
   ) : url ? (
     <img className={className} src={url} alt={alt} />
   ) : (
-    <div className="media-loading">Loading picture…</div>
+    <div
+      className={`media-loading ${className}`}
+      aria-label="Loading picture"
+    />
   );
 }

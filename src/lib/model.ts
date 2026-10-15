@@ -9,12 +9,35 @@ export const kinds = [
   "leaderboard",
   "join",
   "map",
+  "form",
+  "form-reveal",
+  "round-results",
+  "pour-submit",
+  "pour-vote",
+  "pour-results",
 ] as const;
 export type SlideKind = (typeof kinds)[number];
+export const formItemSchema = z
+  .object({
+    id: z.string().uuid(),
+    title: z.string().trim().min(1).max(300),
+    options: z.array(z.string().trim().min(1).max(300)).min(2).max(12),
+    correct: z.number().int().min(0).max(11),
+    points: z.number().int().min(0).max(10000),
+  })
+  .refine(
+    (item) => item.correct < item.options.length,
+    "Choose an available correct answer",
+  );
+export type FormItem = z.infer<typeof formItemSchema>;
 export const slideSchema = z
   .object({
     id: z.string().uuid(),
     kind: z.enum(kinds),
+    roundId: z.string().uuid().optional(),
+    formItems: z.array(formItemSchema).min(1).max(24).optional(),
+    awardStart: z.number().int().min(0).max(100000).optional(),
+    awardDrop: z.number().int().min(0).max(100000).optional(),
     title: z.string().trim().min(1).max(300),
     body: z.string().max(6000),
     notes: z.string().max(6000),
@@ -22,7 +45,7 @@ export const slideSchema = z
     segment: z.string().max(120),
     options: z.array(z.string().trim().min(1).max(300)).max(12),
     correct: z.array(z.number().int().min(0).max(11)),
-    duration: z.number().int().min(5).max(300),
+    duration: z.number().int().min(5).max(3600),
     scoring: z.enum(["speed", "fixed"]),
     preferenceMode: z.enum(["single", "allocation"]),
     delivery: z.enum(["single", "round"]),
@@ -63,6 +86,37 @@ export const slideSchema = z
   })
   .superRefine((s, ctx) => {
     if (
+      !["form", "pour-submit", "pour-vote"].includes(s.kind) &&
+      s.duration > 300
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Use up to 300 seconds for this slide",
+        path: ["duration"],
+      });
+    if (
+      [
+        "form",
+        "form-reveal",
+        "round-results",
+        "pour-submit",
+        "pour-vote",
+        "pour-results",
+      ].includes(s.kind) &&
+      !s.roundId
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Add this slide using a round workflow",
+        path: ["roundId"],
+      });
+    if (s.kind === "form" && !s.formItems?.length)
+      ctx.addIssue({
+        code: "custom",
+        message: "Add at least one form question",
+        path: ["formItems"],
+      });
+    if (
       ["question", "map", "preference"].includes(s.kind) &&
       s.options.length < 2
     )
@@ -95,8 +149,16 @@ export const slideSchema = z
       });
   });
 export type Slide = z.infer<typeof slideSchema>;
-export type PublicSlide = Omit<Slide, "correct" | "notes"> & {
+export type PublicSlide = Omit<Slide, "correct" | "notes" | "formItems"> & {
   correct?: number[];
+  formItems?: (Omit<FormItem, "correct"> & { correct?: number })[];
+};
+export type SponsorLogo = {
+  id: string;
+  image: string;
+  name: string;
+  position: "left" | "right";
+  shape: "circle" | "rounded";
 };
 export type PresentationSettings = {
   background?: string;
@@ -107,6 +169,7 @@ export type PresentationSettings = {
   motion?: "system" | "animated" | "reduced";
   font?: "sans" | "serif";
   brand?: string;
+  logos?: SponsorLogo[];
 };
 export type Deck = {
   settings?: PresentationSettings;
@@ -144,6 +207,8 @@ export type ResponseRecord = {
   name: string;
 };
 export type SessionState = {
+  round?: RoundState | null;
+  roundRevision?: number;
   id: string;
   title: string;
   code: string;
@@ -191,6 +256,21 @@ export type SessionState = {
   displayToken?: string;
   scoringNote?: string;
 };
+export type RoundState = {
+  id: string;
+  kind: "form" | "pour";
+  stage: "submissions" | "voting" | "closed" | "revealed";
+  submitted: boolean;
+  myPhoto?: string;
+  ballot?: string[];
+  submittedCount: number;
+  votedCount: number;
+  gallery: { entryId: string; number: number; image: string }[];
+  standings: Standing[];
+  items?: PublicSlide["formItems"];
+  myForm?: number[];
+  ties?: { entryId: string; name: string; votes: number; order: number }[];
+};
 export function newSlide(kind: SlideKind = "question"): Slide {
   return {
     id: crypto.randomUUID(),
@@ -224,7 +304,67 @@ export function newSlide(kind: SlideKind = "question"): Slide {
     preferenceMode: "single",
     delivery: "single",
     theme: kind === "round" ? "violet" : "cream",
+    ...([
+      "form",
+      "form-reveal",
+      "round-results",
+      "pour-submit",
+      "pour-vote",
+      "pour-results",
+    ].includes(kind)
+      ? { roundId: crypto.randomUUID() }
+      : {}),
+    ...(kind === "form"
+      ? {
+          formItems: [
+            {
+              id: crypto.randomUUID(),
+              title: "Sample 1",
+              options: ["Option A", "Option B", "Option C"],
+              correct: 0,
+              points: 1000,
+            },
+          ],
+          duration: 300,
+          scoring: "fixed" as const,
+        }
+      : {}),
+    ...(kind.startsWith("pour-")
+      ? { awardStart: 10000, awardDrop: 1000, duration: 300 }
+      : {}),
   };
+}
+export function roundWorkflow(kind: "sensory" | "pour"): Slide[] {
+  const roundId = crypto.randomUUID();
+  const segment = kind === "sensory" ? "Sensory comparison" : "Best pour";
+  const make = (type: SlideKind, title: string, body = "") => ({
+    ...newSlide(type),
+    roundId,
+    segment,
+    title,
+    body,
+  });
+  return kind === "sensory"
+    ? [
+        make("round", segment),
+        make(
+          "form",
+          "Identify your samples",
+          "Complete every question, then submit the whole form.",
+        ),
+        make("form-reveal", "The samples revealed"),
+        make("round-results", "Sensory standings"),
+      ]
+    : [
+        make("round", "Who has the best pour?"),
+        make("pour-submit", "Time to pour", "Upload one photo for your team."),
+        make(
+          "pour-vote",
+          "Choose your favourite pours",
+          "Rank your first, second and third. You can’t vote for your own.",
+        ),
+        make("pour-results", "The best pours"),
+      ];
 }
 export function scoreAnswer(
   elapsedMs: number,

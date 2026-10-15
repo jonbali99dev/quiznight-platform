@@ -105,6 +105,42 @@ test("overflow warning stays clear on a new deck and catches real clipped text",
   await expect(warning).toHaveCount(0);
 });
 
+test("preview geometry stays fixed across pointer movement and phone content changes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1365, height: 900 });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("question");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  const stage = dialog.locator(".preview-stage");
+  const before = await stage.boundingBox();
+  for (const [x, y] of [
+    [20, 20],
+    [300, 400],
+    [1000, 700],
+    [650, 300],
+    [1100, 150],
+  ]) {
+    await page.mouse.move(x, y);
+    const after = await stage.boundingBox();
+    expect(after).toEqual(before);
+  }
+  await dialog.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(
+    dialog.locator(".preview-phone .phone-options button"),
+  ).toHaveCount(4, { timeout: 5000 });
+  expect(await stage.boundingBox()).toEqual(before);
+  await dialog.locator(".preview-phone .phone-options button").first().click();
+  await expect(dialog.locator(".phone-waiting")).toBeVisible();
+  expect(await stage.boundingBox()).toEqual(before);
+});
+
 test("two-screen preview simulates phone submissions and grows venue bars only on reveal", async ({
   page,
 }) => {
@@ -136,6 +172,9 @@ test("two-screen preview simulates phone submissions and grows venue bars only o
   ).toBeVisible();
   await preview
     .getByRole("checkbox", { name: "Example responses", exact: true })
+    .uncheck();
+  await preview
+    .getByRole("checkbox", { name: "Automatic close and reveal", exact: true })
     .uncheck();
   await expect(
     preview.locator(".preview-phone .phone-options button"),
@@ -600,10 +639,13 @@ test("venue map fills the slide, uses dots and reveals country names", async ({
   const frame = await page.locator(".editor-canvas .slide-frame").boundingBox();
   const map = await page.locator(".editor-canvas .country-map").boundingBox();
   expect(map!.width).toBeCloseTo(frame!.width, 0);
-  expect(map!.height).toBeCloseTo(frame!.height, 0);
+  expect(map!.height).toBeLessThan(frame!.height);
+  expect(map!.height).toBeGreaterThan(frame!.height * 0.75);
+  const tally = await page.locator(".editor-canvas .map-tallies").boundingBox();
+  expect(map!.y + map!.height).toBeLessThanOrEqual(tally!.y);
   await expect(page.locator(".editor-canvas .map-dot")).toHaveCount(4);
   await expect(page.locator(".editor-canvas .slide-option")).toHaveCount(0);
-  await expect(page.locator(".editor-canvas .map-labels")).toHaveCount(0);
+  await expect(page.locator(".editor-canvas .map-tallies")).toHaveCount(1);
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Presentation preview" });
   await dialog
@@ -612,8 +654,8 @@ test("venue map fills the slide, uses dots and reveals country names", async ({
   await dialog.getByRole("button", { name: "Play", exact: true }).click();
   await expect(dialog.locator(".map-dot")).toHaveCount(4, { timeout: 5000 });
   await dialog.getByRole("button", { name: "Reveal", exact: true }).click();
-  await expect(dialog.locator(".map-labels")).toHaveCount(0);
-  await expect(dialog.locator(".map-labels")).toContainText("Honduras", {
+  await expect(dialog.locator(".map-tallies")).not.toContainText("Honduras");
+  await expect(dialog.locator(".map-tallies")).toContainText("Honduras", {
     timeout: 5000,
   });
   await expect(dialog.locator("path.correct")).toHaveCount(1);
@@ -1107,9 +1149,19 @@ test("quiz and standings reveals animate during natural playback", async ({
       ),
     )
     .toBe(1);
-  await expect(dialog.locator(".correct-mark svg")).toHaveCount(1, {
+  await expect(
+    dialog.locator(".bar-heading.correct .correct-mark svg"),
+  ).toHaveCount(1, {
     timeout: 5000,
   });
+  await expect(
+    dialog.locator(".bar-heading:not(.correct) .correct-mark svg"),
+  ).toHaveCount(3);
+  const headingBox = await dialog.locator(".bar-heading").first().boundingBox();
+  const fillBox = await dialog.locator(".bar-fill").first().boundingBox();
+  expect(
+    Math.abs(headingBox!.y + headingBox!.height - fillBox!.y),
+  ).toBeLessThan(10);
   await dialog
     .getByRole("button", { name: "Replay reveal", exact: true })
     .click();
@@ -1120,7 +1172,9 @@ test("quiz and standings reveals animate during natural playback", async ({
     ),
   ).toBeLessThan(0.9);
   await expect(dialog.locator(".correct-mark svg")).toHaveCount(0);
-  await expect(dialog.locator(".correct-mark svg")).toHaveCount(1, {
+  await expect(
+    dialog.locator(".bar-heading.correct .correct-mark svg"),
+  ).toHaveCount(1, {
     timeout: 5000,
   });
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
@@ -1226,7 +1280,9 @@ test("deck graph colours persist and explicit animations work on a reduced-motio
       "background-color",
       expectedColors[i],
     );
-  await expect(preview.locator(".correct-mark svg")).toHaveCount(1, {
+  await expect(
+    preview.locator(".bar-heading.correct .correct-mark svg"),
+  ).toHaveCount(1, {
     timeout: 5000,
   });
   const check = preview.locator(".bar-heading.correct .correct-mark");
@@ -1418,4 +1474,265 @@ test("replacement phone redeems recovery privately and uses lightweight progress
   await expect.poll(() => pulses, { timeout: 6000 }).toBeGreaterThanOrEqual(2);
   expect(states).toBe(1);
   expect(recoveries).toBe(1);
+});
+
+test("registration characters stay contained on a small phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/join?code=ABC123");
+  await page.getByRole("button", { name: "Giraffe", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Giraffe", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  const contained = await page.locator(".avatar-picker").evaluate((el) => {
+    const b = el.getBoundingClientRect();
+    return [...el.querySelectorAll("button")].every((v) => {
+      const r = v.getBoundingClientRect();
+      return r.left >= b.left && r.right <= b.right;
+    });
+  });
+  expect(contained).toBe(true);
+  await page.screenshot({
+    path: "test-results/characters-mobile.png",
+    fullPage: true,
+  });
+});
+
+test("sensory workflow previews one complete form and a separate answer reveal", async ({
+  page,
+}) => {
+  let requests = 0;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    requests++;
+    return r.fulfill({ json: {} });
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "+ Sensory round", exact: true })
+    .click();
+  await page
+    .locator(".thumbnail-select")
+    .filter({ hasText: "Identify your samples" })
+    .click();
+  await page.getByRole("button", { name: "Add question", exact: true }).click();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await dialog.getByRole("button", { name: "Play", exact: true }).click();
+  const phone = dialog.locator(".preview-phone");
+  await phone
+    .locator(".sensory-question")
+    .nth(0)
+    .getByRole("radio")
+    .nth(0)
+    .check();
+  await expect(
+    phone.getByRole("button", { name: "Submit all answers", exact: true }),
+  ).toBeDisabled();
+  await phone
+    .locator(".sensory-question")
+    .nth(1)
+    .getByRole("radio")
+    .nth(1)
+    .check();
+  await phone
+    .getByRole("button", { name: "Submit all answers", exact: true })
+    .click();
+  await expect(phone.locator(".phone-waiting")).toBeVisible();
+  await expect(dialog.locator(".form-answer-grid")).toHaveCount(0);
+  await expect(dialog.locator(".results-marker")).toHaveCount(0, {
+    timeout: 4000,
+  });
+  await dialog.getByRole("button", { name: "Next", exact: true }).click();
+  await dialog
+    .getByRole("button", { name: "Reveal round results", exact: true })
+    .click();
+  await expect(dialog.locator(".form-answer-grid")).toHaveCount(0);
+  await expect(dialog.locator(".form-answer-grid>div")).toHaveCount(2, {
+    timeout: 5000,
+  });
+  await expect(phone.locator(".form-phone-result")).toHaveCount(2);
+  expect(requests).toBe(0);
+  await page.screenshot({ path: "test-results/sensory-preview.png" });
+});
+
+test("pour preview compresses a photo locally and excludes own pour from ranked choices", async ({
+  page,
+}) => {
+  let requests = 0;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    requests++;
+    return r.fulfill({ json: {} });
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Create a deck", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "+ Pour competition", exact: true })
+    .click();
+  await page
+    .locator(".thumbnail-select")
+    .filter({ hasText: "Time to pour" })
+    .click();
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Presentation preview" });
+  await dialog.getByRole("button", { name: "Play", exact: true }).click();
+  const phone = dialog.locator(".preview-phone");
+  // Valid 1x1 PNG; the browser converts this to WebP, rather than sending a source photo.
+  const png = Buffer.from(
+    await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 600;
+      canvas.height = 600;
+      canvas.getContext("2d")!.fillRect(0, 0, 600, 600);
+      return canvas.toDataURL("image/png").split(",")[1];
+    }),
+    "base64",
+  );
+  await phone
+    .locator('input[type="file"]')
+    .setInputFiles({ name: "pour.png", mimeType: "image/png", buffer: png });
+  await expect(
+    phone.getByText("Photo received.", { exact: true }),
+  ).toBeVisible();
+  await expect(dialog.locator(".results-marker")).toHaveCount(0, {
+    timeout: 4000,
+  });
+  await dialog.getByRole("button", { name: "Next", exact: true }).click();
+  await dialog.getByRole("button", { name: "Play", exact: true }).click();
+  const selects = phone.getByRole("combobox");
+  await expect(selects).toHaveCount(3);
+  for (let i = 0; i < 3; i++)
+    await selects.nth(i).selectOption(`example-${i + 1}`);
+  await expect(
+    selects.first().locator('option[value="preview-team"]'),
+  ).toHaveCount(0);
+  await phone
+    .getByRole("button", { name: "Submit ranked vote", exact: true })
+    .click();
+  await expect(
+    phone.getByText("Ranked vote received.", { exact: true }),
+  ).toBeVisible();
+  expect(requests).toBe(0);
+  await page.screenshot({ path: "test-results/pour-preview.png" });
+});
+
+test("information slides use readable native phone content", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(
+    ({ s, id }) => {
+      localStorage.setItem("slurpsup-player", JSON.stringify(s));
+      localStorage.setItem("quiz-current-session", id);
+    },
+    { s: session, id: deck.id },
+  );
+  const state = liveState();
+  state.slide = {
+    ...deck.slides[4],
+    title: "Meet the coffee",
+    body: "Ethiopia · Guji\nNatural process",
+  };
+  state.entry = {
+    id: "entry-one",
+    name: "Coffee Crew",
+    avatar: "character-coffee",
+  };
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({ json: state }),
+  );
+  await page.goto("/join");
+  await expect(page.locator(".phone-question h1")).toHaveText(
+    "Meet the coffee",
+  );
+  await expect(page.locator(".phone-question p")).toContainText(
+    "Ethiopia · Guji",
+  );
+  await expect(page.locator(".phone-shell .slide-frame")).toHaveCount(0);
+  const font = await page
+    .locator(".phone-question h1")
+    .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(font).toBeGreaterThanOrEqual(24);
+});
+
+test("SVG sponsor logos upload as bounded WebP and sit in a reserved corner", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-host", JSON.stringify(s)),
+    session,
+  );
+  let saved = structuredClone(deck),
+    uploads = 0;
+  await page.route("**/auth/v1/user", (r) => r.fulfill({ json: user }));
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "library")
+      return r.fulfill({ json: { decks: [saved], sessions: [] } });
+    if (action === "save_deck") {
+      saved = { ...payload.deck, revision: saved.revision + 1 };
+      return r.fulfill({ json: saved });
+    }
+    return r.fulfill({ json: {} });
+  });
+  await page.route("**/storage/v1/object/**", (r) => {
+    if (r.request().url().includes("/sign/"))
+      return r.fulfill({
+        json: { signedURL: "/object/sign/quiz-media/logo.webp?token=test" },
+      });
+    if (r.request().method() === "POST") {
+      uploads++;
+      const data = r.request().postDataBuffer()!;
+      expect(data.includes(Buffer.from("WEBP"))).toBe(true);
+      expect(data.length).toBeLessThan(65000);
+      return r.fulfill({ json: { Key: "quiz-media/logo.webp" } });
+    }
+    return r.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><circle cx="40" cy="40" r="30" fill="purple"/></svg>',
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Edit deck", exact: true }).click();
+  await page.getByRole("button", { name: "Deck style", exact: true }).click();
+  const style = page.getByRole("dialog", { name: "Deck style", exact: true });
+  await style.locator('input[type="file"][accept*="svg"]').setInputFiles({
+    name: "partner.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="purple"/></svg>',
+    ),
+  });
+  await expect(
+    style.getByRole("textbox", { name: "Name", exact: true }),
+  ).toBeVisible();
+  await style
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Partner Coffee");
+  await style
+    .getByRole("combobox", { name: "Shape", exact: true })
+    .selectOption("circle");
+  await style.getByRole("button", { name: "Close", exact: true }).click();
+  const logo = page.locator(".editor-canvas .sponsors-left .sponsor-logo");
+  await expect(logo.locator("img")).toBeVisible();
+  await expect(logo).toHaveClass(/sponsor-circle/);
+  await expect
+    .poll(() => saved.settings?.logos?.[0].name)
+    .toBe("Partner Coffee");
+  expect(uploads).toBe(1);
+  const box = await logo.boundingBox(),
+    frame = await page.locator(".editor-canvas .slide-frame").boundingBox();
+  expect(box!.y + box!.height).toBeLessThan(frame!.y + frame!.height);
+  expect(box!.x).toBeGreaterThan(frame!.x);
+  await page.screenshot({ path: "test-results/sponsor-reserved-corner.png" });
 });

@@ -5,7 +5,7 @@ A private presentation editor and online competition app for community quiz nigh
 ## Included in this release
 
 - Reusable private decks with autosave, revision checks, slide duplication, keyboard/pointer reordering and local draft recovery.
-- Eight modular slide types: title, text/image, round introduction, multiple-choice quiz, country-map quiz, favourite-coffee vote, leaderboard and join screen.
+- Core slide types: title, text/image, round introduction, multiple-choice quiz, country-map quiz, favourite-coffee vote, leaderboard and join screen.
 - Private image uploads (JPEG, PNG, WebP and GIF, up to 8 MB), signed URLs, three base themes and private speaker notes.
 - A fixed 16:9 canvas, fullscreen presentation preview, editable text/colour/font/padding settings, deck-wide backgrounds and individual slide overrides.
 - Left/right/large/fullscreen/background image layouts with contain or crop fit.
@@ -19,6 +19,29 @@ A private presentation editor and online competition app for community quiz nigh
 - Scored reveals first animate venue answer-count bars, then automatically reveal the correct answer after 3 seconds. Participant buttons and waiting/outcome screens stay separate from venue charts.
 - Full-slide country maps use venue dot markers and reveal country names; title/text/label switches support image-only slides. Editor controls are grouped by layout, text, image, quiz parameters and notes.
 - Private Realtime invalidation notifications plus periodic state refresh, persisted responses and separate host/player/display browser sessions.
+
+- Grouped sensory and pour workflows: one atomic multiple-choice form, a separate sample reveal and round standings; private pour photos, numbered gallery, ranked 3/2/1 ballots and host crowd tie-breaks. Scores join the combined competition only on the first results reveal.
+- Built-in team characters, optional compressed team photos and up to four small deck-wide partner logos. SVG partner logos are rasterized before upload. Native phone information slides, persistent map tallies and moving chart labels.
+
+## Special rounds
+
+Use **+ Sensory round** or **+ Pour competition** in the slide rail. The linked
+intro/submission/voting/results slides are added together and remain editable.
+Configure sensory samples and per-question points on its form slide. Configure
+pour awards on the photo-submission slide (default 10,000, dropping by 1,000 per
+place, stopping at zero). Each team ranks three different other pours, or all
+available others if fewer than three. Resolve tied vote totals using the host or
+phone controller’s crowd tie-break panel before publishing.
+
+Start each submission/voting stage with Play. It closes when everyone eligible
+has submitted or the timer ends. Results stay private until the linked results
+slide is revealed. The sensory answer reveal and its following leaderboard share
+one release; they cannot add the same points twice. Previously published ordinary
+leaderboards update when you next reveal a leaderboard slide.
+
+Photos resize on the device (avatar: 256 pixels / 45 KB; pour: 960 pixels / 180 KB).
+Storage enforces WebP / 180 KB. Each team/round has one fixed private slot, with no
+per-answer broadcasts. The two-screen preview simulates these rounds locally.
 
 ## Run locally
 
@@ -57,7 +80,7 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable key from Supabase>
 
 The publishable key in `src/lib/public-project.ts` is deliberately public and protected by database authorization. The integration-provided `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY` and legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY` are also supported. No Supabase secret/service-role key is required by this implementation. Never put one in a `NEXT_PUBLIC_` variable. Select the right Supabase project separately for production and previews. The main branch is suitable as the production branch.
 
-The code and database do not establish that Vercel is deployed: confirm Vercel's project link, variables and successful build in its dashboard. Vercel account tools are not available in the implementation session.
+Confirm the Vercel project link, variables and deployed source revision when releasing. The production app is https://quiznight-platform.vercel.app.
 
 ## Verification
 
@@ -80,7 +103,7 @@ The default follows the device's reduced-motion setting; choose On to explicitly
 enable presentation animations. Preview supports Replay reveal. Hosted events
 snapshot deck settings when created, so start a new event after changing the style.
 
-`tests/database.sql` exercises the actual deployed RPC, under the authenticated role with isolated identities, and rolls all fixture data back. It covers 50 sequential entries, ownership checks, private keys/notes/choices, countdown timing and early-answer rejection, first-answer locking, fixed/speed/map scoring, deck appearance snapshots and media access, voiding, live allocations and leaderboard releases. This is capacity coverage, not a 50-device concurrent network benchmark.
+`tests/database.sql` exercises the actual deployed RPC, under the authenticated role with isolated identities, and rolls all fixture data back. It covers 50 sequential entries, ownership checks, private keys/notes/choices, countdown timing and early-answer rejection, first-answer locking, fixed/speed/map scoring, deck appearance snapshots and media access, voiding, live allocations and leaderboard releases. This checks sequential entries, not a 50-device concurrent network benchmark.
 
 ## Event rehearsal
 
@@ -102,7 +125,7 @@ Supabase HTTP services. Validate migrations here before the hosted release smoke
 - Online operation requires venue connectivity. Device/network latency affects speed scoring.
 - True pause/resume during an answering window is not included; cancel/void and restart, or pause between questions.
 - Whole-round presentation shows the first question on the venue screen; phones receive all consecutive questions in that segment.
-- A submitted answer survives refresh on the same browser. Clearing browser data or changing devices requires host-assisted recovery, which is not yet implemented.
+- A submitted answer survives refresh. The host can move a team to another device with a single-use recovery link; the old device loses access.
 - The editor uses structured layouts. Long text or excessive options may overflow; the editor flags this so you can reduce text size, padding or content. Free-position canvases, advanced animation, PPTX/PDF import, written-answer marking and multiple organisers are future work.
 - Country maps use small-scale Natural Earth boundaries. Small islands may be missing; labelled answer buttons remain available. See `docs/map-data.md`.
 - The sample coffee deck is editable starting content, not a complete reconstruction of the Melbourne PDF. Original missing maps/graphics and a reviewed answer key are still needed for that reconstruction.

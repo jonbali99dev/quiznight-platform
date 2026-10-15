@@ -72,6 +72,7 @@ function Screen({ id, token }: { id: string; token: string }) {
             isFreshLeaderboardReveal(s.revealAt, s.serverTime)
           }
           resultsVisible={["revealing", "revealed"].includes(s.phase)}
+          round={s.round}
           results={s.results}
           responseCounter={
             s.phase === "answering" ? <ResponseCounter state={s} /> : undefined
