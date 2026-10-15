@@ -47,6 +47,9 @@ export function useSession(
               next.attempt !== previous.attempt ||
               next.phase !== previous.phase ||
               (role === "host" &&
+                next.roundRevision !== previous.roundRevision) ||
+              (next.status !== undefined && next.status !== previous.status) ||
+              (role === "host" &&
                 (next.answeredCount !== previous.answeredCount ||
                   next.entryCount !== previous.entryCount))
             ) {

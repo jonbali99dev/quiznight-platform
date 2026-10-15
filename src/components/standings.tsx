@@ -9,12 +9,14 @@ export function Standings({
   palette,
   motion,
   animate = revealed,
+  role = "host",
 }: {
   standings: Standing[];
   revealed: boolean;
   palette: string[];
   motion?: PresentationSettings["motion"];
   animate?: boolean;
+  role?: "host" | "player" | "display";
 }) {
   const root = useRef<HTMLDivElement>(null);
   const visible = standings.slice(0, 10);
@@ -124,7 +126,7 @@ export function Standings({
               <div className="score-bar-fill" />
             </div>
             <span className="ranking-label" title={team.name}>
-              <TeamAvatar avatar={team.avatar} />
+              <TeamAvatar avatar={team.avatar} role={role} />
               {team.rank <= 3 && (
                 <span
                   className={`rank-medal medal-${team.rank}`}

@@ -31,6 +31,7 @@ import {
 import {
   kinds,
   newSlide,
+  roundWorkflow,
   slideSchema,
   type Deck,
   type Slide,
@@ -49,6 +50,9 @@ import {
 } from "./appearance";
 import { countries } from "./country-map";
 import { Modal, Notice } from "./ui";
+import { RoundSettings } from "./round-settings";
+import { SponsorSettings } from "./sponsor-settings";
+import { compactPhoto } from "@/lib/image-upload";
 const labels: Record<SlideKind, string> = {
   title: "Title",
   content: "Text & image",
@@ -58,6 +62,12 @@ const labels: Record<SlideKind, string> = {
   leaderboard: "Leaderboard",
   join: "Join the game",
   map: "Country map quiz",
+  form: "Sensory · answer form",
+  "form-reveal": "Sensory · answer reveal",
+  "round-results": "Sensory · results",
+  "pour-submit": "Pour · photo submissions",
+  "pour-vote": "Pour · ranked voting",
+  "pour-results": "Pour · results",
 };
 function Thumbnail({
   slide,
@@ -82,7 +92,7 @@ function Thumbnail({
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`thumbnail ${active ? "active" : ""}`}
+      className={`thumbnail ${active ? "active" : ""} ${slide.roundId && slide.kind !== "round" ? "round-child" : ""}`}
     >
       <button
         ref={setActivatorNodeRef}
@@ -161,6 +171,10 @@ export function Editor({
       ),
     });
   }
+  function addRound(kind: "sensory" | "pour") {
+    change({ ...draft, slides: [...draft.slides, ...roundWorkflow(kind)] });
+    setIndex(draft.slides.length);
+  }
   async function save() {
     if (!loggedIn) {
       onLogin();
@@ -222,7 +236,12 @@ export function Editor({
   }
   async function upload(
     file: File,
-    target: "image" | "backgroundImage" | "deck" = "image",
+    target:
+      | "image"
+      | "backgroundImage"
+      | "deck"
+      | "logo-left"
+      | "logo-right" = "image",
   ) {
     const selectedId = draft.slides[index].id;
     try {
@@ -231,32 +250,67 @@ export function Editor({
         return;
       }
       if (
-        !["image/jpeg", "image/png", "image/webp", "image/gif"].includes(
-          file.type,
-        ) ||
+        ![
+          "image/jpeg",
+          "image/png",
+          "image/webp",
+          "image/gif",
+          ...(target.startsWith("logo-") ? ["image/svg+xml"] : []),
+        ].includes(file.type) ||
         file.size > 8 * 1024 * 1024
       )
         throw new Error("Choose a JPEG, PNG, WebP or GIF under 8 MB.");
       const { data } = await client().auth.getUser();
       if (!data.user) throw new Error("Sign in first.");
-      const path = `${data.user.id}/${crypto.randomUUID()}.${file.type.split("/")[1]}`;
+      if (
+        target.startsWith("logo-") &&
+        (draftRef.current.settings?.logos?.length || 0) >= 4
+      )
+        throw new Error("Use up to four partner logos.");
+      const path = `${data.user.id}/${crypto.randomUUID()}.${target.startsWith("logo-") ? "webp" : file.type.split("/")[1]}`;
+      const content = target.startsWith("logo-")
+        ? await compactPhoto(file, 320, 60000, true)
+        : file;
       const { error } = await client()
         .storage.from("quiz-media")
-        .upload(path, file);
+        .upload(path, content, {
+          contentType: content.type,
+          cacheControl: "3600",
+        });
       if (error) throw error;
       const fresh = draftRef.current;
       change(
-        target === "deck"
+        target.startsWith("logo-")
           ? {
               ...fresh,
-              settings: { ...fresh.settings, backgroundImage: `media:${path}` },
+              settings: {
+                ...fresh.settings,
+                logos: [
+                  ...(fresh.settings?.logos || []),
+                  {
+                    id: crypto.randomUUID(),
+                    image: `media:${path}`,
+                    name: "Partner",
+                    position: target === "logo-left" ? "left" : "right",
+                    shape: "rounded",
+                  },
+                ],
+              },
             }
-          : {
-              ...fresh,
-              slides: fresh.slides.map((s) =>
-                s.id === selectedId ? { ...s, [target]: `media:${path}` } : s,
-              ),
-            },
+          : target === "deck"
+            ? {
+                ...fresh,
+                settings: {
+                  ...fresh.settings,
+                  backgroundImage: `media:${path}`,
+                },
+              }
+            : {
+                ...fresh,
+                slides: fresh.slides.map((s) =>
+                  s.id === selectedId ? { ...s, [target]: `media:${path}` } : s,
+                ),
+              },
       );
     } catch (e) {
       setError((e as Error).message);
@@ -382,6 +436,12 @@ export function Editor({
             <Plus size={16} />
             Add slide
           </button>
+          <button className="text-button" onClick={() => addRound("sensory")}>
+            + Sensory round
+          </button>
+          <button className="text-button" onClick={() => addRound("pour")}>
+            + Pour competition
+          </button>
           <button
             className="text-button"
             onClick={() => {
@@ -485,6 +545,17 @@ export function Editor({
               or amount of text.
             </Notice>
           )}
+          <fieldset className="settings-section">
+            <legend>Host notes</legend>
+            <label>
+              Private host notes
+              <textarea
+                rows={4}
+                value={slide.notes}
+                onChange={(e) => patch({ notes: e.target.value })}
+              />
+            </label>
+          </fieldset>
           <p className="preview-caption">
             Venue preview · Questions also adapt to competitors’ phones.
           </p>
@@ -515,121 +586,35 @@ export function Editor({
                 );
               }}
             >
-              {kinds.map((k) => (
-                <option value={k} key={k}>
-                  {labels[k]}
-                </option>
-              ))}
+              {kinds
+                .filter(
+                  (k) =>
+                    ![
+                      "form",
+                      "form-reveal",
+                      "round-results",
+                      "pour-submit",
+                      "pour-vote",
+                      "pour-results",
+                    ].includes(k) || k === slide.kind,
+                )
+                .map((k) => (
+                  <option value={k} key={k}>
+                    {labels[k]}
+                  </option>
+                ))}
             </select>
           </label>
-          <fieldset className="settings-section">
-            <legend>Layout</legend>
-            <SlideAppearance
-              slide={slide}
-              patch={patch}
-              upload={(f) => void upload(f, "backgroundImage")}
-            />
-            <label>
-              Look & feel
-              <select
-                value={slide.theme}
-                onChange={(e) =>
-                  patch({ theme: e.target.value as Slide["theme"] })
-                }
-              >
-                <option value="cream">Warm cream</option>
-                <option value="violet">SlurpsUp violet</option>
-                <option value="dark">After dark</option>
-              </select>
-            </label>
-          </fieldset>
-          <fieldset className="settings-section">
-            <legend>Title & text</legend>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={slide.showTitle !== false}
-                onChange={(e) => patch({ showTitle: e.target.checked })}
-              />
-              Show title on slide
-            </label>
-            <label>
-              Headline
-              <textarea
-                rows={3}
-                value={slide.title}
-                maxLength={300}
-                onChange={(e) => patch({ title: e.target.value })}
-              />
-            </label>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={slide.showBody !== false}
-                onChange={(e) => patch({ showBody: e.target.checked })}
-              />
-              Show supporting text
-            </label>
-            <label>
-              Supporting text
-              <textarea
-                rows={4}
-                value={slide.body}
-                onChange={(e) => patch({ body: e.target.value })}
-              />
-            </label>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={slide.showLabels !== false}
-                onChange={(e) => patch({ showLabels: e.target.checked })}
-              />
-              Show brand, segment and footer
-            </label>
-            <label>
-              Round / segment
-              <input
-                value={slide.segment}
-                maxLength={120}
-                onChange={(e) => patch({ segment: e.target.value })}
-              />
-            </label>
-
-            <SlideTextSettings slide={slide} patch={patch} />
-          </fieldset>
-          <fieldset className="settings-section">
-            <legend>Image</legend>
-            <label className="upload-button">
-              <ImagePlus size={18} />
-              Add a picture
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void upload(f);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-            <ImageSettings slide={slide} patch={patch} />
-            <label>
-              Image URL
-              <input
-                value={slide.image.startsWith("media:") ? "" : slide.image}
-                placeholder="https://…"
-                onChange={(e) => patch({ image: e.target.value })}
-              />
-            </label>
-            {slide.image && (
-              <button
-                className="text-button"
-                onClick={() => patch({ image: "" })}
-              >
-                Remove picture
-              </button>
-            )}
-          </fieldset>
+          {[
+            "form",
+            "form-reveal",
+            "round-results",
+            "pour-submit",
+            "pour-vote",
+            "pour-results",
+          ].includes(slide.kind) && (
+            <RoundSettings slide={slide} patch={patch} />
+          )}
           {["question", "map", "preference"].includes(slide.kind) && (
             <fieldset className="settings-section">
               <legend>Quiz & parameters</legend>
@@ -801,15 +786,118 @@ export function Editor({
             </fieldset>
           )}
           <fieldset className="settings-section">
-            <legend>Host notes</legend>
+            <legend>Layout</legend>
+            <SlideAppearance
+              slide={slide}
+              patch={patch}
+              upload={(f) => void upload(f, "backgroundImage")}
+            />
             <label>
-              Private host notes
+              Look & feel
+              <select
+                value={slide.theme}
+                onChange={(e) =>
+                  patch({ theme: e.target.value as Slide["theme"] })
+                }
+              >
+                <option value="cream">Warm cream</option>
+                <option value="violet">SlurpsUp violet</option>
+                <option value="dark">After dark</option>
+              </select>
+            </label>
+          </fieldset>
+          <fieldset className="settings-section">
+            <legend>Title & text</legend>
+            <div className="setting-row">
+              <span>Headline</span>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={slide.showTitle !== false}
+                  onChange={(e) => patch({ showTitle: e.target.checked })}
+                />
+                Show title on slide
+              </label>
+            </div>
+            <label>
+              <span className="sr-only">Headline</span>
               <textarea
-                rows={4}
-                value={slide.notes}
-                onChange={(e) => patch({ notes: e.target.value })}
+                rows={3}
+                value={slide.title}
+                maxLength={300}
+                onChange={(e) => patch({ title: e.target.value })}
               />
             </label>
+            <div className="setting-row">
+              <span>Supporting text</span>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={slide.showBody !== false}
+                  onChange={(e) => patch({ showBody: e.target.checked })}
+                />
+                Show supporting text
+              </label>
+            </div>
+            <label>
+              <span className="sr-only">Supporting text</span>
+              <textarea
+                rows={4}
+                value={slide.body}
+                onChange={(e) => patch({ body: e.target.value })}
+              />
+            </label>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={slide.showLabels !== false}
+                onChange={(e) => patch({ showLabels: e.target.checked })}
+              />
+              Show brand, segment and footer
+            </label>
+            <label>
+              Round / segment
+              <input
+                value={slide.segment}
+                maxLength={120}
+                onChange={(e) => patch({ segment: e.target.value })}
+              />
+            </label>
+
+            <SlideTextSettings slide={slide} patch={patch} />
+          </fieldset>
+          <fieldset className="settings-section">
+            <legend>Image</legend>
+            <label className="upload-button">
+              <ImagePlus size={18} />
+              Add a picture
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void upload(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <ImageSettings slide={slide} patch={patch} />
+            <label>
+              Image URL
+              <input
+                value={slide.image.startsWith("media:") ? "" : slide.image}
+                placeholder="https://…"
+                onChange={(e) => patch({ image: e.target.value })}
+              />
+            </label>
+            {slide.image && (
+              <button
+                className="text-button"
+                onClick={() => patch({ image: "" })}
+              >
+                Remove picture
+              </button>
+            )}
           </fieldset>
         </aside>
       </div>
@@ -840,6 +928,13 @@ export function Editor({
             patch={(v) =>
               change({ ...draft, settings: { ...draft.settings, ...v } })
             }
+          />
+          <SponsorSettings
+            logos={draft.settings?.logos || []}
+            onChange={(logos) =>
+              change({ ...draft, settings: { ...draft.settings, logos } })
+            }
+            onUpload={(file, position) => void upload(file, `logo-${position}`)}
           />
         </Modal>
       )}

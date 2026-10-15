@@ -8,10 +8,10 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { api, ensurePlayer } from "@/lib/supabase";
+import { api, client, ensurePlayer } from "@/lib/supabase";
+import { compactPhoto } from "@/lib/image-upload";
 import { useSession } from "@/lib/use-session";
 import { Brand, Countdown, Notice } from "./ui";
-import { SlideView } from "./slide-view";
 import {
   PhoneQuestion,
   PhoneWaiting,
@@ -21,6 +21,7 @@ import {
 import type { PublicSlide, SessionState } from "@/lib/model";
 import { AvatarPicker, TeamAvatar } from "./team-avatar";
 import { ResultsMarker, ResponseCounter } from "./live-progress";
+import { SpecialParticipant } from "./special-rounds";
 function Answer({
   slide,
   state,
@@ -328,6 +329,19 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
             standings={s.phase === "revealed" ? s.standings : []}
           />
         </PhoneQuestion>
+      ) : [
+          "form",
+          "form-reveal",
+          "round-results",
+          "pour-submit",
+          "pour-vote",
+          "pour-results",
+        ].includes(s.slide.kind) ? (
+        <SpecialParticipant
+          key={`${s.slide.id}:${s.round?.id || "ready"}`}
+          state={s}
+          refresh={refresh}
+        />
       ) : waitingForReveal ? (
         <section className="phone-waiting">
           <CheckCircle2 size={40} />
@@ -344,12 +358,9 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
           />
         ))
       ) : (
-        <SlideView
-          role="player"
-          settings={s.settings}
-          slide={s.slide}
-          standings={s.phase === "revealed" ? s.standings : []}
-        />
+        <PhoneQuestion slide={s.slide}>
+          {s.slide.kind === "join" && <p>You’re in. Follow along here.</p>}
+        </PhoneQuestion>
       )}
     </main>
   );
@@ -362,7 +373,19 @@ export function Participant() {
     [id, setId] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const [avatar, setAvatar] = useState("face-01");
+  const [avatar, setAvatar] = useState("character-coffee");
+  const [photo, setPhoto] = useState<Blob | null>(null),
+    [photoUrl, setPhotoUrl] = useState(""),
+    [preparingPhoto, setPreparingPhoto] = useState(false);
+  useEffect(() => {
+    if (!photo) {
+      setPhotoUrl("");
+      return;
+    }
+    const url = URL.createObjectURL(photo);
+    setPhotoUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
   const [recovery, setRecovery] = useState("");
   useEffect(() => {
     const q = new URLSearchParams(window.location.search).get("code");
@@ -391,7 +414,7 @@ export function Participant() {
     setError("");
     try {
       await ensurePlayer();
-      const r = await api<{ id: string }>(
+      const r = await api<{ id: string; entry: string }>(
         recovery ? "recover" : "join",
         {
           code,
@@ -402,6 +425,25 @@ export function Participant() {
         },
         "player",
       );
+      if (photo && !recovery) {
+        const path = `${r.id}/${r.entry}/avatar.webp`;
+        const { error } = await client("player")
+          .storage.from("quiz-team-media")
+          .upload(path, photo, {
+            contentType: "image/webp",
+            upsert: true,
+            cacheControl: "3600",
+          });
+        if (error)
+          throw new Error(
+            `Team joined; photo upload failed. Try joining again. ${error.message}`,
+          );
+        await api(
+          "set_avatar",
+          { id: r.id, avatar: `team-media:${path}` },
+          "player",
+        );
+      }
       localStorage.setItem("quiz-current-session", r.id);
       localStorage.setItem("quiz-current-code", code.toUpperCase());
       setId(r.id);
@@ -456,6 +498,37 @@ export function Participant() {
         ) : (
           <>
             <AvatarPicker value={avatar} onChange={setAvatar} />
+            <label className="upload-button">
+              {preparingPhoto ? "Preparing photo…" : "Or add a team photo"}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={preparingPhoto}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  setPreparingPhoto(true);
+                  setError("");
+                  void compactPhoto(file, 256, 45000)
+                    .then(setPhoto)
+                    .catch((e: Error) => setError(e.message))
+                    .finally(() => setPreparingPhoto(false));
+                }}
+              />
+            </label>
+            {photoUrl && (
+              <div className="team-photo-preview">
+                <img src={photoUrl} alt="Your team photo" />
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => setPhoto(null)}
+                >
+                  Remove photo
+                </button>
+              </div>
+            )}
             <label className="checkbox">
               <input
                 type="checkbox"
@@ -523,7 +596,10 @@ export function Participant() {
           </>
         )}
         {error && <Notice>{error}</Notice>}
-        <button className="button primary wide" disabled={busy}>
+        <button
+          className="button primary wide"
+          disabled={busy || preparingPhoto}
+        >
           {busy
             ? "Joining…"
             : recovery

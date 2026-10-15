@@ -1,27 +1,52 @@
-export const teamAvatars = Array.from(
-  { length: 24 },
-  (_, i) => `face-${String(i + 1).padStart(2, "0")}`,
-);
-
+"use client";
+import { characters, characterIds } from "@/lib/team-characters";
+import { Media } from "./media";
+export const teamAvatars = [
+  ...characterIds,
+  ...Array.from(
+    { length: 24 },
+    (_, i) => `face-${String(i + 1).padStart(2, "0")}`,
+  ),
+];
 export function TeamAvatar({
   avatar,
   name = "",
+  role = "player",
 }: {
   avatar?: string;
   name?: string;
+  role?: "host" | "player" | "display";
 }) {
-  const safe = avatar && teamAvatars.includes(avatar) ? avatar : "face-01";
+  if (avatar?.startsWith("team-media:"))
+    return (
+      <Media
+        image={avatar}
+        alt={name ? `${name} avatar` : ""}
+        role={role}
+        className="team-avatar team-photo"
+      />
+    );
+  const character = characters.find(([id]) => avatar === `character-${id}`);
+  if (character || !avatar || !teamAvatars.includes(avatar))
+    return (
+      <span
+        className="team-avatar character-avatar"
+        role="img"
+        aria-label={name || character?.[2] || "Coffee"}
+      >
+        {character?.[1] || "☕"}
+      </span>
+    );
   return (
     <img
       className="team-avatar"
-      src={`/avatars/${safe}.svg`}
+      src={`/avatars/${avatar}.svg`}
       alt={name ? `${name} avatar` : ""}
       width={40}
       height={40}
     />
   );
 }
-
 export function AvatarPicker({
   value,
   onChange,
@@ -33,29 +58,18 @@ export function AvatarPicker({
     <fieldset className="avatar-picker">
       <legend>Choose your character</legend>
       <div>
-        {teamAvatars.map((avatar, i) => (
+        {characters.map(([id, , name]) => (
           <button
             type="button"
-            key={avatar}
-            aria-label={`Character ${i + 1}`}
-            aria-pressed={value === avatar}
-            onClick={() => onChange(avatar)}
+            key={id}
+            aria-label={name}
+            aria-pressed={value === `character-${id}`}
+            onClick={() => onChange(`character-${id}`)}
           >
-            <TeamAvatar avatar={avatar} />
+            <TeamAvatar avatar={`character-${id}`} />
           </button>
         ))}
       </div>
-      <small>
-        Characters by Davis Uche ·{" "}
-        <a
-          href="https://www.dicebear.com/styles/fun-emoji/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Fun Emoji
-        </a>{" "}
-        · CC BY 4.0
-      </small>
     </fieldset>
   );
 }

@@ -19,6 +19,7 @@ import { SlideView } from "./slide-view";
 import { isFreshLeaderboardReveal } from "@/lib/chart-style";
 import { Brand, Countdown, Modal, Notice } from "./ui";
 import { TeamRoster } from "./team-roster";
+import { TieBreakControls } from "./special-rounds";
 import { ResultsMarker, ResponseCounter } from "./live-progress";
 import { TeamAvatar } from "./team-avatar";
 import type { Standing } from "@/lib/model";
@@ -103,7 +104,14 @@ export function Host({ id }: { id: string }) {
     );
   const s = state,
     slide = s.slide;
-  const interactive = ["question", "map", "preference"].includes(slide.kind),
+  const interactive = [
+      "question",
+      "map",
+      "preference",
+      "form",
+      "pour-submit",
+      "pour-vote",
+    ].includes(slide.kind),
     finished = s.status === "finished";
   const nextIndex =
     s.roundSlides.length > 1
@@ -189,6 +197,7 @@ export function Host({ id }: { id: string }) {
               isFreshLeaderboardReveal(s.revealAt, s.serverTime)
             }
             resultsVisible={["revealing", "revealed"].includes(s.phase)}
+            round={s.round}
             results={s.results}
             responseCounter={
               s.phase === "answering" ? (
@@ -246,7 +255,15 @@ export function Host({ id }: { id: string }) {
                   ) : (
                     <button
                       className="button primary"
-                      disabled={busy || Boolean(s.attempt)}
+                      disabled={
+                        busy ||
+                        Boolean(s.attempt) ||
+                        Boolean(
+                          s.round?.id &&
+                          (slide.kind !== "pour-vote" ||
+                            s.round.stage !== "submissions"),
+                        )
+                      }
                       onClick={() => void command("begin")}
                     >
                       <Play size={17} />
@@ -256,7 +273,14 @@ export function Host({ id }: { id: string }) {
                 </>
               )}
               {!["answering", "countdown"].includes(s.phase) &&
-                ["question", "map", "leaderboard"].includes(slide.kind) &&
+                [
+                  "question",
+                  "map",
+                  "leaderboard",
+                  "form-reveal",
+                  "round-results",
+                  "pour-results",
+                ].includes(slide.kind) &&
                 !finished && (
                   <button
                     className="button lime"
@@ -265,7 +289,13 @@ export function Host({ id }: { id: string }) {
                       s.phase === "revealed" ||
                       s.phase === "revealing" ||
                       s.phase === "celebrating" ||
-                      (slide.kind !== "leaderboard" && !s.attempt)
+                      (![
+                        "leaderboard",
+                        "form-reveal",
+                        "round-results",
+                        "pour-results",
+                      ].includes(slide.kind) &&
+                        !s.attempt)
                     }
                     onClick={() => void command("reveal")}
                   >
@@ -419,7 +449,7 @@ export function Host({ id }: { id: string }) {
               >
                 <span>{row.rank}</span>
                 <strong>
-                  <TeamAvatar avatar={row.avatar} />
+                  <TeamAvatar avatar={row.avatar} role="host" />
                   {row.name}
                 </strong>
                 <b>{row.score.toLocaleString()}</b>
@@ -434,6 +464,7 @@ export function Host({ id }: { id: string }) {
             </p>
           </section>
           <TeamRoster state={s} refresh={refresh} />
+          <TieBreakControls state={s} command={command} busy={busy} />
           <button
             className="button dark wide"
             disabled={

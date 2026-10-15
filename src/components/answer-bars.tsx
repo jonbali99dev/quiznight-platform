@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { Check } from "lucide-react";
+import { Check, X } from "lucide-react";
 import type { PublicSlide } from "@/lib/model";
 
 export function AnswerBars({
@@ -40,27 +40,34 @@ export function AnswerBars({
             }
             key={i}
             style={
-              { "--chart-color": palette[i % palette.length] } as CSSProperties
+              {
+                "--chart-color": palette[i % palette.length],
+                "--bar-height": countsVisible
+                  ? `${(total / max) * 100}%`
+                  : "0%",
+                "--bar-delay": `${Math.min(i, 6) * 70}ms`,
+              } as CSSProperties
             }
           >
-            <div className={`bar-heading ${correct ? "correct" : ""}`}>
-              <b className="bar-letter">{String.fromCharCode(65 + i)}</b>
-              <span className="correct-mark" aria-hidden="true">
-                {correct && <Check strokeWidth={3} />}
-              </span>
-              <strong className="bar-total">
-                {countsVisible ? total : ""}
-              </strong>
-            </div>
             <div className="bar-track">
+              <div
+                className={`bar-heading ${countsVisible ? "tally-moving" : ""} ${correct ? "correct" : ""}`}
+              >
+                <b className="bar-letter">{String.fromCharCode(65 + i)}</b>
+                <span className="correct-mark" aria-hidden="true">
+                  {revealed &&
+                    (correct ? (
+                      <Check strokeWidth={3} />
+                    ) : (
+                      <X strokeWidth={2.5} />
+                    ))}
+                </span>
+                <strong className="bar-total">
+                  {countsVisible ? total : ""}
+                </strong>
+              </div>
               {countsVisible && (
-                <div
-                  className={`bar-fill ${correct ? "correct" : ""}`}
-                  style={{
-                    height: `${(total / max) * 100}%`,
-                    animationDelay: `${Math.min(i, 6) * 70}ms`,
-                  }}
-                />
+                <div className={`bar-fill ${correct ? "correct" : ""}`} />
               )}
             </div>
             <div className="bar-label" title={option}>

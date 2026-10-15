@@ -7,6 +7,7 @@ import { isFreshLeaderboardReveal } from "@/lib/chart-style";
 import { Login } from "./login";
 import { Brand, Countdown, Notice } from "./ui";
 import { TeamRoster } from "./team-roster";
+import { TieBreakControls } from "./special-rounds";
 import { ResultsMarker, ResponseCounter } from "./live-progress";
 function Controls({ id }: { id: string }) {
   const { state: s, error, connected, refresh } = useSession(id, "host");
@@ -36,7 +37,14 @@ function Controls({ id }: { id: string }) {
   const running = ["answering", "countdown"].includes(s.phase),
     transitioning = running || ["celebrating", "revealing"].includes(s.phase),
     finished = s.status === "finished",
-    interactive = ["question", "map", "preference"].includes(s.slide.kind);
+    interactive = [
+      "question",
+      "map",
+      "preference",
+      "form",
+      "pour-submit",
+      "pour-vote",
+    ].includes(s.slide.kind);
   const next =
     s.roundSlides.length > 1
       ? Math.max(
@@ -73,6 +81,7 @@ function Controls({ id }: { id: string }) {
           isFreshLeaderboardReveal(s.revealAt, s.serverTime)
         }
         resultsVisible={["revealing", "revealed"].includes(s.phase)}
+        round={s.round}
         results={s.results}
         responseCounter={
           s.phase === "answering" ? <ResponseCounter state={s} /> : undefined
@@ -85,6 +94,7 @@ function Controls({ id }: { id: string }) {
         />
       )}
       <TeamRoster state={s} refresh={refresh} />
+      <TieBreakControls state={s} command={command} busy={busy} />
       <div className="controller-actions">
         {s.status === "lobby" && (
           <button
@@ -98,13 +108,29 @@ function Controls({ id }: { id: string }) {
         {interactive && !finished && (
           <button
             className="button primary"
-            disabled={busy || (!running && Boolean(s.attempt))}
+            disabled={
+              busy ||
+              (!running &&
+                (Boolean(s.attempt) ||
+                  Boolean(
+                    s.round?.id &&
+                    (s.slide.kind !== "pour-vote" ||
+                      s.round.stage !== "submissions"),
+                  )))
+            }
             onClick={() => void command(running ? "close" : "begin")}
           >
             {running ? "Close answers" : "Play"}
           </button>
         )}
-        {["question", "map", "leaderboard"].includes(s.slide.kind) && (
+        {[
+          "question",
+          "map",
+          "leaderboard",
+          "form-reveal",
+          "round-results",
+          "pour-results",
+        ].includes(s.slide.kind) && (
           <button
             className="button lime"
             disabled={
@@ -114,7 +140,13 @@ function Controls({ id }: { id: string }) {
               s.phase === "revealed" ||
               s.phase === "revealing" ||
               s.phase === "celebrating" ||
-              (s.slide.kind !== "leaderboard" && !s.attempt)
+              (![
+                "leaderboard",
+                "form-reveal",
+                "round-results",
+                "pour-results",
+              ].includes(s.slide.kind) &&
+                !s.attempt)
             }
             onClick={() => void command("reveal")}
           >

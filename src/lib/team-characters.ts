@@ -1,0 +1,28 @@
+// Built-in Unicode characters: no external service, downloads or runtime requests.
+export const characters = [
+  ["coffee", "☕", "Coffee"],
+  ["giraffe", "🦒", "Giraffe"],
+  ["octopus", "🐙", "Octopus"],
+  ["frog", "🐸", "Frog"],
+  ["dinosaur", "🦖", "Dinosaur"],
+  ["alien", "👽", "Alien"],
+  ["croissant", "🥐", "Croissant"],
+  ["avocado", "🥑", "Avocado"],
+  ["duck", "🦆", "Duck"],
+  ["mushroom", "🍄", "Mushroom"],
+  ["rocket", "🚀", "Rocket"],
+  ["cactus", "🌵", "Cactus"],
+  ["penguin", "🐧", "Penguin"],
+  ["shark", "🦈", "Shark"],
+  ["unicorn", "🦄", "Unicorn"],
+  ["crab", "🦀", "Crab"],
+  ["peach", "🍑", "Peach"],
+  ["whale", "🐳", "Whale"],
+  ["ghost", "👻", "Ghost"],
+  ["butterfly", "🦋", "Butterfly"],
+  ["otter", "🦦", "Otter"],
+  ["pretzel", "🥨", "Pretzel"],
+  ["robot", "🤖", "Robot"],
+  ["sunflower", "🌻", "Sunflower"],
+] as const;
+export const characterIds = characters.map(([id]) => `character-${id}`);

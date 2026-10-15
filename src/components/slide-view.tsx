@@ -1,7 +1,13 @@
 "use client";
 import type { CSSProperties } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import type { PresentationSettings, PublicSlide, Standing } from "@/lib/model";
+import type {
+  PresentationSettings,
+  PublicSlide,
+  Standing,
+  RoundState,
+} from "@/lib/model";
+import { RoundVenue } from "./special-rounds";
 import { Media } from "./media";
 import { CountryMap, countryName } from "./country-map";
 import { AnswerBars } from "./answer-bars";
@@ -22,6 +28,7 @@ export function SlideView({
   joinUrl,
   clock,
   responseCounter,
+  round,
 }: {
   slide: PublicSlide;
   settings?: PresentationSettings;
@@ -37,6 +44,7 @@ export function SlideView({
   joinUrl?: string;
   clock?: React.ReactNode;
   responseCounter?: React.ReactNode;
+  round?: RoundState | null;
 }) {
   const theme =
     slide.theme === "dark"
@@ -95,7 +103,7 @@ export function SlideView({
       data-motion={settings?.motion || "system"}
     >
       <article
-        className={`slide-canvas theme-${slide.theme} kind-${slide.kind} image-${imageLayout}`}
+        className={`slide-canvas theme-${slide.theme} kind-${slide.kind} image-${imageLayout} ${settings?.logos?.length ? "has-sponsors" : ""}`}
         style={style}
       >
         {backgroundImage && (
@@ -130,6 +138,22 @@ export function SlideView({
             {slide.showBody !== false && slide.body && (
               <p className="slide-body">{slide.body}</p>
             )}
+            {[
+              "form",
+              "form-reveal",
+              "round-results",
+              "pour-submit",
+              "pour-vote",
+              "pour-results",
+            ].includes(slide.kind) && (
+              <RoundVenue
+                slide={slide}
+                round={round}
+                settings={settings}
+                role={role}
+                revealed={revealed}
+              />
+            )}
             {slide.kind === "question" && choicesVisible && (
               <AnswerBars
                 slide={slide}
@@ -139,25 +163,25 @@ export function SlideView({
                 countsVisible={resultsVisible}
               />
             )}
-            {fullMap && resultsVisible && !revealed && (
-              <div className="map-distribution">
-                <AnswerBars
-                  slide={slide}
-                  palette={palette}
-                  results={results}
-                  revealed={revealed}
-                />
-              </div>
-            )}
-            {fullMap && revealed && (
-              <div className="map-labels">
+            {fullMap && choicesVisible && (
+              <div className="map-tallies" aria-label="Map answer tally">
                 {slide.mapCountries?.map((id, i) => (
                   <span
                     key={id}
                     className={slide.correct?.includes(i) ? "correct" : ""}
                   >
                     <b>{String.fromCharCode(65 + i)}</b>
-                    {countryName(id)}
+                    <strong>
+                      {resultsVisible
+                        ? results.find((r) => r.option === i)?.total || 0
+                        : "—"}
+                    </strong>
+                    {revealed && (
+                      <span>
+                        {countryName(id)}{" "}
+                        {slide.correct?.includes(i) ? "✓" : "×"}
+                      </span>
+                    )}
                   </span>
                 ))}
               </div>
@@ -196,6 +220,7 @@ export function SlideView({
                 animate={animateStandings}
                 palette={palette}
                 motion={settings?.motion}
+                role={role}
               />
             )}
             {slide.kind === "join" && (
@@ -225,6 +250,21 @@ export function SlideView({
         {responseCounter && (
           <div className="slide-response-count">{responseCounter}</div>
         )}
+        {(["left", "right"] as const).map((position) => (
+          <div key={position} className={`slide-sponsors sponsors-${position}`}>
+            {settings?.logos
+              ?.filter((logo) => logo.position === position)
+              .slice(0, 4)
+              .map((logo) => (
+                <div
+                  key={logo.id}
+                  className={`sponsor-logo sponsor-${logo.shape}`}
+                >
+                  <Media image={logo.image} alt={logo.name} role={role} />
+                </div>
+              ))}
+          </div>
+        ))}
       </article>
     </div>
   );

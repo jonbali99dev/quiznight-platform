@@ -47,7 +47,7 @@ export function TeamRoster({
         {error && <Notice>{error}</Notice>}
         {state.entries?.map((entry) => (
           <section className="roster-team" key={entry.id}>
-            <TeamAvatar avatar={entry.avatar} />
+            <TeamAvatar avatar={entry.avatar} role="host" />
             <strong>{entry.name}</strong>
             <p>{entry.players.join(", ") || "Solo competitor"}</p>
             <label className="checkbox">

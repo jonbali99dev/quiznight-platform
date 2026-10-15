@@ -20,4 +20,5 @@ run_sql tests/local-supabase.sql
 for migration in supabase/migrations/*.sql; do run_sql "$migration"; done
 run_sql tests/database.sql
 run_sql tests/live-flow.sql
+run_sql tests/special-rounds.sql
 printf 'Isolated database migration and RPC checks passed.\n'
