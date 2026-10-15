@@ -1686,7 +1686,7 @@ test("SVG sponsor logos upload as bounded WebP and sit in a reserved corner", as
     return r.fulfill({ json: {} });
   });
   await page.route("**/storage/v1/object/**", (r) => {
-    if (r.request().url().includes("/sign/"))
+    if (r.request().url().includes("/sign/") && r.request().method() === "POST")
       return r.fulfill({
         json: { signedURL: "/object/sign/quiz-media/logo.webp?token=test" },
       });
@@ -1725,6 +1725,15 @@ test("SVG sponsor logos upload as bounded WebP and sit in a reserved corner", as
   await style.getByRole("button", { name: "Close", exact: true }).click();
   const logo = page.locator(".editor-canvas .sponsors-left .sponsor-logo");
   await expect(logo.locator("img")).toBeVisible();
+  await expect
+    .poll(() =>
+      logo
+        .locator("img")
+        .evaluate(
+          (img: HTMLImageElement) => img.complete && img.naturalWidth > 0,
+        ),
+    )
+    .toBe(true);
   await expect(logo).toHaveClass(/sponsor-circle/);
   await expect
     .poll(() => saved.settings?.logos?.[0].name)
