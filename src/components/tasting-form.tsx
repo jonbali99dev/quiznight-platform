@@ -4,9 +4,6 @@ import { BookOpen, Check, ChevronDown } from "lucide-react";
 import { api } from "@/lib/supabase";
 import {
   coffeeColor,
-  continents,
-  processes,
-  fermentations,
   submissionWarnings,
   type TastingAnswer,
   type TastingState,
@@ -14,7 +11,13 @@ import {
 } from "@/lib/tasting";
 import countryOptions from "@/lib/country-options.json";
 import { Modal, Notice } from "./ui";
-import { PhoneStandings } from "./phone-question";
+import { TastingStandings, TastingResultsView } from "./tasting-results";
+import {
+  sampleQuestions,
+  questionAnswer,
+  fermentationLabels,
+} from "@/lib/tasting-questions";
+import { RatingsProvider, RatingControls } from "./tasting-ratings";
 export function TastingClock({
   deadline,
   serverTime,
@@ -59,18 +62,20 @@ export function TastingClock({
 function CoffeeCard({
   coffee,
   color,
+  used,
   guess,
   onGuess,
 }: {
   coffee: PublicTastingCoffee;
   color: string;
+  used: boolean;
   guess: string;
   onGuess: (value: string) => void;
 }) {
   return (
     <article
       className="coffee-reference-card"
-      style={{ borderTopColor: color }}
+      style={{ borderTopColor: color, background: color }}
     >
       <header>
         <h3>{coffee.roaster || "Coffee"}</h3>
@@ -81,7 +86,8 @@ function CoffeeCard({
           maxLength={3}
           autoCapitalize="characters"
           onChange={(e) => onGuess(e.target.value.toUpperCase())}
-          style={{ background: color }}
+          style={{ background: used ? "#f7b6b1" : "#fff" }}
+          title={used ? "Used in your selections" : "Not selected"}
         />
       </header>
       <h4>{coffee.name}</h4>
@@ -90,10 +96,7 @@ function CoffeeCard({
         <dd>{coffee.origin || "—"}</dd>
         <dt>Processing</dt>
         <dd>
-          {coffee.process} ·{" "}
-          {coffee.fermentation === "advanced"
-            ? "advanced fermentation"
-            : "traditional fermentation"}
+          {coffee.process} · {fermentationLabels[coffee.fermentation]}
         </dd>
         <dt>Varietal</dt>
         <dd>{coffee.varietal || "—"}</dd>
@@ -105,12 +108,19 @@ function CoffeeCard({
 }
 function CoffeeChoice({
   sample,
+  details,
   selected,
   coffees,
   disabled,
   onChange,
 }: {
   sample: string;
+  details?: {
+    roaster: boolean;
+    name: boolean;
+    origin: boolean;
+    process: boolean;
+  };
   selected?: string;
   coffees: PublicTastingCoffee[];
   disabled: boolean;
@@ -118,6 +128,27 @@ function CoffeeChoice({
 }) {
   const [open, setOpen] = useState(false);
   const coffee = coffees.find((c) => c.id === selected);
+  const label = (c: PublicTastingCoffee) => {
+    const fields = details || {
+      roaster: true,
+      name: true,
+      origin: true,
+      process: true,
+    };
+    return (
+      [
+        fields.roaster && c.roaster,
+        fields.name && c.name,
+        fields.origin &&
+          (c.originCode ||
+            c.origin?.split(/[ ,]/)[0]?.slice(0, 3).toUpperCase()),
+        fields.process && c.process,
+      ]
+        .filter(Boolean)
+        .join(" · ") ||
+      `Coffee ${coffees.findIndex((item) => item.id === c.id) + 1}`
+    );
+  };
   return (
     <>
       <button
@@ -135,11 +166,7 @@ function CoffeeChoice({
         <span>
           {coffee ? (
             <>
-              <b>
-                {coffee.roaster ? `${coffee.roaster} · ` : ""}
-                {coffee.name}
-              </b>
-              <small>{coffee.origin}</small>
+              <b>{label(coffee)}</b>
             </>
           ) : (
             "Choose a coffee"
@@ -176,11 +203,7 @@ function CoffeeChoice({
                 }}
               >
                 <span>
-                  <b>
-                    {c.roaster ? `${c.roaster} · ` : ""}
-                    {c.name}
-                  </b>
-                  <small>{c.origin}</small>
+                  <b>{label(c)}</b>
                 </span>
                 {selected === c.id && <Check size={18} />}
               </button>
@@ -308,13 +331,23 @@ export function TastingForm({
         const a = answers.find((a) => a.sampleId === s.id);
         return config.mode === "match"
           ? { sampleId: s.id, coffeeId: a?.coffeeId || "" }
-          : {
-              sampleId: s.id,
-              process: a?.process || "",
-              fermentation: a?.fermentation || "",
-              origin: a?.origin || "",
-              altitude: a?.altitude || "",
-            };
+          : config.questions
+            ? {
+                sampleId: s.id,
+                responses: Object.fromEntries(
+                  sampleQuestions(config, s.id).map((q) => [
+                    q.id,
+                    questionAnswer(q, a) || "",
+                  ]),
+                ),
+              }
+            : {
+                sampleId: s.id,
+                process: a?.process || "",
+                fermentation: a?.fermentation || "",
+                origin: a?.origin || "",
+                altitude: a?.altitude || "",
+              };
       });
       if (previewSubmit) await previewSubmit(payload);
       else
@@ -335,299 +368,305 @@ export function TastingForm({
     }
   }
   return (
-    <div className="tasting-form">
-      <div className="tasting-event-heading">
-        <div>
-          <span className="eyebrow">
-            {state.entry?.name || "Preview participant"}
-          </span>
-          <h1>{state.title}</h1>
-        </div>
-        {state.status === "open" && (
-          <TastingClock
-            deadline={state.deadline}
-            serverTime={state.serverTime}
-            onExpire={() => {
-              setExpired(true);
-              void refresh();
-            }}
-          />
-        )}
-      </div>
-      {config.instructions && (
-        <p className="tasting-instructions">{config.instructions}</p>
-      )}
-      {error && <Notice>{error}</Notice>}
-      {storageError && (
-        <Notice>
-          This browser couldn’t save your draft. Keep this page open until you
-          submit.
-        </Notice>
-      )}
-      {state.status === "draft" && (
-        <Notice>
-          You’re registered. The organiser will open the tasting shortly.
-        </Notice>
-      )}
-      {locked && (
-        <div className="tasting-confirmation" role="status">
-          <Check size={22} />
+    <RatingsProvider
+      state={state}
+      refresh={refresh}
+      preview={Boolean(previewSubmit)}
+    >
+      <div className="tasting-form">
+        <div className="tasting-event-heading">
           <div>
-            <strong>Submission received</strong>
-            <p>
-              Your guesses are locked. Your private notes can still be edited.
-            </p>
+            <span className="eyebrow">
+              {state.entry?.name || "Preview participant"}
+            </span>
+            <h1>{state.title}</h1>
           </div>
+          {state.status === "open" && (
+            <TastingClock
+              deadline={state.deadline}
+              serverTime={state.serverTime}
+              onExpire={() => {
+                setExpired(true);
+                void refresh();
+              }}
+            />
+          )}
         </div>
-      )}
-      {state.status === "closed" && !locked && (
-        <Notice>
-          Submissions are closed. Your private notes are still here.
-        </Notice>
-      )}
-      {state.status === "revealed" && (
-        <section className="tasting-results">
-          <h2>Results</h2>
-          <p>
-            {state.entry?.score !== undefined
-              ? `Your score: ${state.entry.score} points.`
-              : ""}{" "}
-            Highest score wins; earlier submissions break ties.
-          </p>
-          <PhoneStandings standings={state.standings} />
-        </section>
-      )}
-      {config.mode === "match" && (
-        <button
-          type="button"
-          className="coffee-bank-toggle button secondary"
-          aria-haspopup="dialog"
-          aria-expanded={bank}
-          onClick={() => setBank(true)}
-        >
-          <BookOpen size={18} />
-          Coffee reference
-        </button>
-      )}
-      <div className="tasting-sample-list">
-        {config.samples.map((sample) => {
-          const a = actualAnswers.find((a) => a.sampleId === sample.id),
-            reveal = state.reveal?.find((r) => r.sampleId === sample.id);
-          return (
-            <section className="tasting-sample" key={sample.id}>
-              <h2>
-                <span aria-hidden="true">{sample.label}</span>Sample{" "}
-                {sample.label}
-              </h2>
-              {config.mode === "match" ? (
-                <>
-                  <CoffeeChoice
-                    sample={sample.label}
-                    selected={a?.coffeeId}
-                    coffees={config.coffees}
-                    disabled={!open || busy}
-                    onChange={(id) => update(sample.id, "coffeeId", id)}
-                  />
-                  <textarea
-                    rows={3}
-                    maxLength={2000}
-                    value={notes[sample.id] || ""}
-                    placeholder="Personal notes"
-                    aria-label={`Personal notes for sample ${sample.label}`}
-                    onChange={(e) =>
-                      setNotes((n) => ({ ...n, [sample.id]: e.target.value }))
-                    }
-                  />
-                </>
-              ) : (
-                <>
-                  {config.fields.process && (
-                    <RadioAnswers
-                      legend="Processing"
-                      values={processes.map((id) => ({
-                        id,
-                        label: id[0].toUpperCase() + id.slice(1),
-                      }))}
-                      value={a?.process}
+        {config.instructions && (
+          <p className="tasting-instructions">{config.instructions}</p>
+        )}
+        {error && <Notice>{error}</Notice>}
+        {storageError && (
+          <Notice>
+            This browser couldn’t save your draft. Keep this page open until you
+            submit.
+          </Notice>
+        )}
+        {state.status === "draft" && (
+          <Notice>
+            You’re registered. The organiser will open the tasting shortly.
+          </Notice>
+        )}
+        {locked && (
+          <div className="tasting-confirmation" role="status">
+            <Check size={22} />
+            <div>
+              <strong>Submission received</strong>
+              <p>
+                Your guesses are locked. Your private notes can still be edited.
+              </p>
+            </div>
+          </div>
+        )}
+        {state.status === "closed" && !locked && (
+          <Notice>
+            Submissions are closed. Your private notes are still here.
+          </Notice>
+        )}
+        {state.status === "revealed" && (
+          <section className="tasting-results">
+            <h2>Results</h2>
+            <p>
+              {state.entry?.score !== undefined
+                ? `Your score: ${state.entry.score} points.`
+                : ""}{" "}
+              Highest score wins; earlier submissions break ties.
+            </p>
+            <TastingStandings standings={state.standings} />
+            {state.summary && <TastingResultsView summary={state.summary} />}
+          </section>
+        )}
+        {config.mode === "match" && (
+          <button
+            type="button"
+            className="coffee-bank-rail"
+            aria-haspopup="dialog"
+            aria-expanded={bank}
+            onClick={() => setBank(true)}
+          >
+            <BookOpen size={18} />
+            <span>Coffee reference</span>
+          </button>
+        )}
+        <div className="tasting-sample-list">
+          {config.samples.map((sample) => {
+            const a = actualAnswers.find((a) => a.sampleId === sample.id),
+              reveal = state.reveal?.find((r) => r.sampleId === sample.id);
+            return (
+              <section className="tasting-sample" key={sample.id}>
+                <RatingControls id={sample.id} label={sample.label} />
+                <h2>
+                  <span aria-hidden="true">{sample.label}</span>Sample{" "}
+                  {sample.label}
+                </h2>
+                {config.mode === "match" ? (
+                  <>
+                    <CoffeeChoice
+                      sample={sample.label}
+                      details={config.choiceDetails}
+                      selected={a?.coffeeId}
+                      coffees={config.coffees}
                       disabled={!open || busy}
-                      onChange={(value) => update(sample.id, "process", value)}
+                      onChange={(id) => update(sample.id, "coffeeId", id)}
                     />
-                  )}
-                  {config.fields.fermentation && (
-                    <RadioAnswers
-                      legend="Fermentation"
-                      values={fermentations.map((id) => ({
-                        id,
-                        label:
-                          id === "advanced"
-                            ? "Extended / advanced"
-                            : "Traditional",
-                      }))}
-                      value={a?.fermentation}
-                      disabled={!open || busy}
-                      onChange={(value) =>
-                        update(sample.id, "fermentation", value)
+                    <textarea
+                      rows={3}
+                      maxLength={2000}
+                      value={notes[sample.id] || ""}
+                      placeholder="Personal notes"
+                      aria-label={`Personal notes for sample ${sample.label}`}
+                      onChange={(e) =>
+                        setNotes((n) => ({ ...n, [sample.id]: e.target.value }))
                       }
                     />
-                  )}
-                  {config.fields.origin !== "none" && (
-                    <label className="tasting-origin">
-                      {config.fields.origin === "country"
-                        ? "Origin country"
-                        : "Origin continent"}
-                      <select
-                        value={a?.origin || ""}
-                        disabled={!open || busy}
-                        onChange={(e) =>
-                          update(sample.id, "origin", e.target.value)
-                        }
-                      >
-                        <option value="">Choose an origin</option>
-                        {(config.fields.origin === "country"
-                          ? countryOptions
-                          : continents.map((name) => ({ id: name, name }))
-                        ).map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {config.fields.altitude && (
-                    <RadioAnswers
-                      legend="Altitude"
-                      values={[
-                        {
-                          id: "higher",
-                          label: `At least ${config.fields.altitudeThreshold.toLocaleString()} m`,
-                        },
-                        {
-                          id: "lower",
-                          label: `Below ${config.fields.altitudeThreshold.toLocaleString()} m`,
-                        },
-                      ]}
-                      value={a?.altitude}
-                      disabled={!open || busy}
-                      onChange={(value) => update(sample.id, "altitude", value)}
-                    />
-                  )}
-                </>
-              )}
-              {reveal && (
-                <div className="sample-reveal">
-                  <strong>
-                    {reveal.coffee.roaster} · {reveal.coffee.name}
-                  </strong>
-                  <p>
-                    {reveal.coffee.origin} · {reveal.coffee.process} ·{" "}
-                    {reveal.coffee.fermentation === "advanced"
-                      ? "Extended / advanced fermentation"
-                      : "Traditional fermentation"}
-                  </p>
-                  {config.fields.origin !== "none" && (
+                  </>
+                ) : (
+                  <>
+                    {sampleQuestions(config, sample.id).map((q) => {
+                      const options = q.options.map((o) => ({
+                        ...o,
+                        label:
+                          q.kind === "altitude"
+                            ? `${o.label} ${(sample.altitudeThreshold ?? config.fields.altitudeThreshold).toLocaleString()} m`
+                            : o.label,
+                      }));
+                      const value = questionAnswer(q, a) || "";
+                      const change = (value: string) => {
+                        if (config.questions)
+                          setAnswers((current) => {
+                            const old = current.find(
+                              (a) => a.sampleId === sample.id,
+                            );
+                            const next = {
+                              ...old,
+                              sampleId: sample.id,
+                              responses: { ...old?.responses, [q.id]: value },
+                            };
+                            return old
+                              ? current.map((item) =>
+                                  item.sampleId === sample.id ? next : item,
+                                )
+                              : [...current, next];
+                          });
+                        else
+                          update(
+                            sample.id,
+                            q.kind === "country" || q.kind === "continent"
+                              ? "origin"
+                              : (q.kind as keyof TastingAnswer),
+                            value,
+                          );
+                      };
+                      return q.input === "select" ? (
+                        <label className="tasting-origin" key={q.id}>
+                          {q.label}
+                          <select
+                            value={value}
+                            disabled={!open || busy}
+                            onChange={(e) => change(e.target.value)}
+                          >
+                            <option value="">Choose an answer</option>
+                            {options.map((o) => (
+                              <option key={o.id} value={o.id}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ) : (
+                        <RadioAnswers
+                          key={q.id}
+                          legend={q.label}
+                          values={options}
+                          value={value}
+                          disabled={!open || busy}
+                          onChange={change}
+                        />
+                      );
+                    })}
+                  </>
+                )}
+                {reveal && (
+                  <div className="sample-reveal">
+                    <strong>
+                      {reveal.coffee.roaster} · {reveal.coffee.name}
+                    </strong>
                     <p>
-                      {config.fields.origin === "continent"
-                        ? reveal.continent
-                        : countryOptions.find((c) => c.id === reveal.country)
-                            ?.name}
+                      {reveal.coffee.origin} · {reveal.coffee.process} ·{" "}
+                      {reveal.coffee.fermentation === "advanced"
+                        ? fermentationLabels.advanced
+                        : fermentationLabels.traditional}
                     </p>
-                  )}
-                  {config.fields.altitude && (
-                    <p>
-                      {reveal.altitude === "higher" ? "At least" : "Below"}{" "}
-                      {config.fields.altitudeThreshold.toLocaleString()} m
-                    </p>
-                  )}
-                </div>
-              )}
-            </section>
-          );
-        })}
-      </div>
-      {open && (
-        <div className="tasting-submit">
-          <p className="small muted">
-            Draft saved on this device. One final submission; fixed points.
-          </p>
-          <button
-            className="button primary wide"
-            disabled={busy}
-            onClick={() => setReview(true)}
-          >
-            Review & submit
-          </button>
+                    {config.fields.origin !== "none" && (
+                      <p>
+                        {config.fields.origin === "continent"
+                          ? reveal.continent
+                          : countryOptions.find((c) => c.id === reveal.country)
+                              ?.name}
+                      </p>
+                    )}
+                    {config.fields.altitude && (
+                      <p>
+                        {reveal.altitude === "higher" ? "At least" : "Below"}{" "}
+                        {config.fields.altitudeThreshold.toLocaleString()} m
+                      </p>
+                    )}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
-      )}
-      {bank && (
-        <Modal title="Coffee reference" onClose={() => setBank(false)}>
-          <div className="coffee-bank">
+        {open && (
+          <div className="tasting-submit">
             <p className="small muted">
-              Scratch guesses are private. They don’t change your answers.
+              Draft saved on this device. One final submission; fixed points.
             </p>
-            <div>
-              {config.coffees.map((coffee) => (
-                <CoffeeCard
-                  key={coffee.id}
-                  coffee={coffee}
-                  color={coffeeColor(coffee.id, config.coffees)}
-                  guess={scratch[coffee.id] || ""}
-                  onGuess={(value) =>
-                    setScratch((current) => ({
-                      ...current,
-                      [coffee.id]: value,
-                    }))
-                  }
-                />
-              ))}
-            </div>
+            <button
+              className="button primary wide"
+              disabled={busy}
+              onClick={() => setReview(true)}
+            >
+              Review & submit
+            </button>
           </div>
-        </Modal>
-      )}
-      {review && (
-        <Modal
-          title="Submit your guesses?"
-          onClose={() => {
-            if (!busy) setReview(false);
-          }}
-        >
-          <div className="stack">
-            <p>
-              Your final submission locks your guesses. Points don’t decrease
-              over time; submission time breaks tied scores.
-            </p>
-            {warnings.missing > 0 && (
-              <Notice>
-                {warnings.missing} unanswered{" "}
-                {warnings.missing === 1 ? "guess" : "guesses"} will receive no
-                points.
-              </Notice>
-            )}
-            {warnings.duplicates.length > 0 && (
-              <Notice>
-                These coffees were selected more than once:{" "}
-                {warnings.duplicates.join(", ")}. Repeated choices are allowed.
-              </Notice>
-            )}
-            <div className="tasting-review-actions">
-              <button
-                className="button secondary"
-                disabled={busy}
-                onClick={() => setReview(false)}
-              >
-                Keep editing
-              </button>
-              <button
-                className="button primary"
-                disabled={busy}
-                onClick={() => void submit()}
-              >
-                {busy ? "Submitting…" : "Submit final answers"}
-              </button>
+        )}
+        {bank && (
+          <Modal
+            title="Coffee reference"
+            focusInput={false}
+            onClose={() => setBank(false)}
+          >
+            <div className="coffee-bank">
+              <p className="small muted">
+                Scratch guesses are private. They don’t change your answers.
+              </p>
+              <div>
+                {config.coffees.map((coffee) => (
+                  <CoffeeCard
+                    key={coffee.id}
+                    coffee={coffee}
+                    used={actualAnswers.some((a) => a.coffeeId === coffee.id)}
+                    color={coffeeColor(coffee.id, config.coffees)}
+                    guess={scratch[coffee.id] || ""}
+                    onGuess={(value) =>
+                      setScratch((current) => ({
+                        ...current,
+                        [coffee.id]: value,
+                      }))
+                    }
+                  />
+                ))}
+              </div>
             </div>
-          </div>
-        </Modal>
-      )}
-    </div>
+          </Modal>
+        )}
+        {review && (
+          <Modal
+            title="Submit your guesses?"
+            onClose={() => {
+              if (!busy) setReview(false);
+            }}
+          >
+            <div className="stack">
+              <p>
+                Your final submission locks your guesses. Points don’t decrease
+                over time; submission time breaks tied scores.
+              </p>
+              {warnings.missing > 0 && (
+                <Notice>
+                  {warnings.missing} unanswered{" "}
+                  {warnings.missing === 1 ? "guess" : "guesses"} will receive no
+                  points.
+                </Notice>
+              )}
+              {warnings.duplicates.length > 0 && (
+                <Notice>
+                  These coffees were selected more than once:{" "}
+                  {warnings.duplicates.join(", ")}. Repeated choices are
+                  allowed.
+                </Notice>
+              )}
+              <div className="tasting-review-actions">
+                <button
+                  className="button secondary"
+                  disabled={busy}
+                  onClick={() => setReview(false)}
+                >
+                  Keep editing
+                </button>
+                <button
+                  className="button primary"
+                  disabled={busy}
+                  onClick={() => void submit()}
+                >
+                  {busy ? "Submitting…" : "Submit final answers"}
+                </button>
+              </div>
+            </div>
+          </Modal>
+        )}
+      </div>
+    </RatingsProvider>
   );
 }

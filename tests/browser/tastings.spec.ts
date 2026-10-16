@@ -219,7 +219,7 @@ test("identification registration uses name and email without verification, then
   const sample = page.locator(".tasting-sample").first();
   await sample.getByRole("radio", { name: "Honey", exact: true }).check();
   await sample
-    .getByRole("radio", { name: "Extended / advanced", exact: true })
+    .getByRole("radio", { name: "Extended / experimental", exact: true })
     .check();
   await sample.getByLabel("Origin continent").selectOption("Africa");
   await sample.getByRole("radio", { name: /At least/ }).check();
@@ -429,4 +429,296 @@ test("a lost submission acknowledgement recovers the saved entry without resubmi
   ).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(submissions).toBe(1);
+});
+
+test("reference drawer opens without keyboard focus and marks selected coffees", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await identity(page, "player");
+  const current = state();
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({ json: current }),
+  );
+  await page.goto("/join?code=T12345");
+  await page
+    .getByRole("button", { name: "Coffee for sample A", exact: true })
+    .click();
+  await page.getByRole("button", { name: /Southside · Sidama/ }).click();
+  await page
+    .getByRole("button", { name: "Coffee reference", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Coffee reference" });
+  await expect(
+    dialog.getByRole("button", { name: "Close", exact: true }),
+  ).toBeFocused();
+  await expect(
+    dialog.getByRole("textbox", { name: "Temporary guesses for Sidama" }),
+  ).toHaveCSS("background-color", "rgb(247, 182, 177)");
+  await expect(
+    dialog.getByRole("textbox", { name: "Temporary guesses for Huila" }),
+  ).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  const bounds = await dialog.boundingBox();
+  expect(bounds!.height).toBe(844);
+  expect(bounds!.width).toBeLessThan(390);
+  await page.screenshot({
+    path: "test-results/reference-edge-drawer.png",
+    fullPage: true,
+  });
+  await page.mouse.click(385, 400);
+  await expect(dialog).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+test("ratings enforce two budgets locally and submit a single separate ballot", async ({
+  page,
+}) => {
+  await identity(page, "player");
+  let current = state();
+  current.config.ratings = true;
+  let ballots = 0;
+  let payload: Record<string, number> = {};
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const req = r.request().postDataJSON();
+    if (req.action === "tasting_rate") {
+      ballots++;
+      payload = req.payload.ratings;
+      current = {
+        ...current,
+        ratedAt: new Date().toISOString(),
+        myRatings: payload,
+      };
+      return r.fulfill({ json: { accepted: true } });
+    }
+    return r.fulfill({ json: current });
+  });
+  await page.goto("/join?code=T12345");
+  for (let i = 0; i < 3; i++)
+    await page
+      .getByRole("button", { name: "Upvote sample A", exact: true })
+      .click();
+  await expect(
+    page.getByRole("button", { name: "Upvote sample A", exact: true }),
+  ).toBeDisabled();
+  for (let i = 0; i < 3; i++)
+    await page
+      .getByRole("button", { name: "Upvote sample B", exact: true })
+      .click();
+  await expect(
+    page.getByRole("button", { name: "Upvote sample C", exact: true }),
+  ).toBeDisabled();
+  for (let i = 0; i < 3; i++)
+    await page
+      .getByRole("button", { name: "Downvote sample C", exact: true })
+      .click();
+  expect(ballots).toBe(0);
+  await page
+    .getByRole("button", { name: "Submit coffee ratings", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Confirm ratings", exact: true })
+    .click();
+  await expect(
+    page.getByText("Ratings received.", { exact: true }),
+  ).toBeVisible();
+  expect(ballots).toBe(1);
+  expect(Object.values(payload).sort()).toEqual([-3, 3, 3]);
+  await expect(
+    page.getByRole("button", { name: "Review & submit" }),
+  ).toBeVisible();
+});
+test("builder enables country and continent independently and saves per-coffee thresholds", async ({
+  page,
+}) => {
+  await identity(page, "host", false);
+  let saved: any = null;
+  const current = state("identify");
+  current.owner = true;
+  current.status = "draft";
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "tasting_save") {
+      saved = payload.event;
+      return r.fulfill({ json: { ...saved, id: current.id, revision: 1 } });
+    }
+    return r.fulfill({ json: current });
+  });
+  await page.goto("/tastings/new?mode=identify");
+  await page.getByLabel("Origin country", { exact: true }).check();
+  await page.getByLabel("Origin continent", { exact: true }).check();
+  await page.getByLabel("Altitude", { exact: true }).check();
+  await page
+    .getByLabel("Above / below threshold (m)", { exact: true })
+    .first()
+    .fill("1500");
+  await page.getByRole("button", { name: "Save tasting", exact: true }).click();
+  await expect(page).toHaveURL(/\/tastings\/00000000/);
+  expect(
+    saved.config.questions
+      .filter((q: any) => q.enabled)
+      .map((q: any) => q.kind),
+  ).toEqual(expect.arrayContaining(["country", "continent", "altitude"]));
+  expect(saved.config.coffees[0].altitudeThreshold).toBe(1500);
+});
+test("unified Events chooser and host guide cover all formats", async ({
+  page,
+}) => {
+  await identity(page, "host", false);
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({ json: { decks: [], sessions: [], tastings: [] } }),
+  );
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Events", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Create an event" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /Blind coffee matching/ }),
+  ).toHaveAttribute("href", "/tastings/new?mode=match");
+  await expect(
+    page.getByRole("link", { name: /Processing identification/ }),
+  ).toHaveAttribute("href", "/tastings/new?mode=identify");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Host guide", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Choose a format", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/a little preparation/i)).toHaveCount(0);
+  await page.screenshot({
+    path: "test-results/universal-host-guide.png",
+    fullPage: true,
+  });
+});
+test("public results need no sign-in and render anonymous standings with submission duration", async ({
+  page,
+}) => {
+  const token = crypto.randomUUID();
+  await page.route("**/rest/v1/rpc/event_results", (r) =>
+    r.fulfill({
+      json: {
+        title: "Shared cupping",
+        standings: [
+          {
+            id: "rank-1",
+            rank: 1,
+            name: "Participant 1",
+            score: 8,
+            elapsedMs: 125000,
+          },
+        ],
+        summary: { submitted: 1, samples: [] },
+      },
+    }),
+  );
+  await page.goto(`/results/${token}`);
+  await expect(
+    page.getByRole("heading", { name: "Shared cupping" }),
+  ).toBeVisible();
+  await expect(page.getByText("Participant 1", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Submission duration")).toHaveText("2:05");
+  await expect(
+    page.getByRole("textbox", { name: "Email", exact: true }),
+  ).toHaveCount(0);
+});
+
+test("generated presentation respects section settings and shows timed standings", async ({
+  page,
+}) => {
+  const current = state();
+  current.config.presentation = {
+    intro: "Welcome",
+    showJoin: false,
+    showProgress: true,
+    showCoffees: true,
+    showFavourites: false,
+    showStandings: true,
+  };
+  current.presentationSection = "join";
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    auth(player),
+  );
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({ json: current }),
+  );
+  await page.goto(
+    `/tastings/${current.id}/display?token=${crypto.randomUUID()}`,
+  );
+  await expect(
+    page.getByRole("heading", { name: "Tasting progress", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.locator("svg title").filter({ hasText: "Scan to join tasting" }),
+  ).toHaveCount(0);
+  current.status = "revealed";
+  current.presentationSection = "standings";
+  current.standings = [
+    {
+      id: player.id,
+      name: "Sam",
+      rank: 1,
+      score: 8,
+      elapsedMs: 125000,
+      submittedAt: new Date().toISOString(),
+    },
+  ];
+  await page.reload();
+  await expect(
+    page.getByRole("listitem", { name: /Sam.*submitted in 2:05/ }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "test-results/tasting-presentation-standings.png",
+    fullPage: true,
+  });
+});
+test("host sharing keeps names off by default and can revoke the public link", async ({
+  page,
+}) => {
+  await identity(page, "host", false);
+  const current = state();
+  current.owner = true;
+  current.status = "revealed";
+  current.hostEntries = [];
+  const shares: Record<string, unknown>[] = [];
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "share_results") {
+      shares.push(payload);
+      return r.fulfill({
+        json:
+          payload.command === "revoke"
+            ? { ok: true }
+            : { token: "11111111-1111-4111-8111-111111111111" },
+      });
+    }
+    return r.fulfill({ json: current });
+  });
+  await page.goto(`/tastings/${current.id}`);
+  await expect(
+    page.getByRole("checkbox", { name: "Include participant names" }),
+  ).not.toBeChecked();
+  await page
+    .getByRole("button", { name: "Create results link", exact: true })
+    .click();
+  await expect(
+    page.getByRole("textbox", { name: "Shared results link" }),
+  ).toHaveValue(/\/results\//);
+  expect(shares[0].showNames).toBe(false);
+  await page
+    .getByRole("checkbox", { name: "Include participant names" })
+    .check();
+  await page
+    .getByRole("button", { name: "Update results link", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Revoke link", exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Shared results link" }),
+  ).toHaveCount(0);
+  expect(shares.at(-1)?.command).toBe("revoke");
 });

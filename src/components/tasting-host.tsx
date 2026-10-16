@@ -6,9 +6,10 @@ import { api, client } from "@/lib/supabase";
 import { useTasting } from "@/lib/use-tasting";
 import type { TastingState, TastingStanding } from "@/lib/tasting";
 import { Brand, Modal, Notice } from "./ui";
+import { EventSharing } from "./event-sharing";
 import { Login } from "./login";
 import { TastingClock } from "./tasting-form";
-import { PhoneStandings } from "./phone-question";
+import { TastingStandings, TastingResultsView } from "./tasting-results";
 function csvCell(value: unknown) {
   const text = String(value ?? "");
   return `"${(/^[=+\-@\t\r]/.test(text) ? "'" : "") + text.replaceAll('"', '""')}"`;
@@ -141,6 +142,59 @@ function Dashboard({ id }: { id: string }) {
                     ? "Answers are locked. Publish when you’re ready to announce the winners."
                     : "Participants can see the correct matches and standings."}
             </p>
+            <div
+              className="presentation-section-controls"
+              aria-label="Presentation sections"
+            >
+              {(
+                [
+                  "join",
+                  "progress",
+                  "coffees",
+                  "favourites",
+                  "standings",
+                ] as const
+              )
+                .filter(
+                  (section) =>
+                    (section !== "favourites" ||
+                      state.config.ratings === true) &&
+                    state.config.presentation?.[
+                      (
+                        {
+                          join: "showJoin",
+                          progress: "showProgress",
+                          coffees: "showCoffees",
+                          favourites: "showFavourites",
+                          standings: "showStandings",
+                        } as const
+                      )[section]
+                    ] !== false,
+                )
+                .map((section) => (
+                  <button
+                    key={section}
+                    className="button secondary"
+                    aria-pressed={
+                      (state.presentationSection || "join") === section
+                    }
+                    disabled={
+                      busy ||
+                      (["coffees", "favourites", "standings"].includes(
+                        section,
+                      ) &&
+                        state.status !== "revealed")
+                    }
+                    onClick={() =>
+                      void task(async () => {
+                        await api("tasting_present", { id, section });
+                      })
+                    }
+                  >
+                    {section[0].toUpperCase() + section.slice(1)}
+                  </button>
+                ))}
+            </div>
             <div className="tasting-host-actions">
               {state.status === "draft" && (
                 <button
@@ -226,11 +280,26 @@ function Dashboard({ id }: { id: string }) {
               Ranked by points, then earliest final submission.
             </p>
             {state.standings.length ? (
-              <PhoneStandings standings={state.standings} />
+              <TastingStandings standings={state.standings} />
             ) : (
               <p>No submissions yet.</p>
             )}
           </section>
+          {state.summary && (
+            <section className="tasting-panel">
+              <h2>Coffee results</h2>
+              <TastingResultsView summary={state.summary} />
+            </section>
+          )}
+          {state.status === "revealed" && (
+            <EventSharing
+              id={id}
+              type="tasting"
+              token={state.shareToken}
+              initialNames={state.shareNames}
+              onChange={refresh}
+            />
+          )}
           <section className="tasting-panel">
             <h2>Participants</h2>
             <div className="tasting-attendees">

@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { questionSet, ratingTotals } from "../src/lib/tasting-questions";
 import {
   coffeeColor,
   newTastingConfig,
@@ -60,5 +61,73 @@ describe("cupping contracts", () => {
   it("counts missing guesses without making private notes part of answers", () => {
     const c = newTastingConfig();
     expect(submissionWarnings(publicTastingConfig(c), []).missing).toBe(6);
+  });
+});
+
+describe("extended tasting settings", () => {
+  it("scores country and continent independently with per-coffee altitude thresholds", () => {
+    const c = newTastingConfig();
+    c.questions = questionSet(c).map((q) => ({
+      ...q,
+      enabled: ["country", "continent", "altitude"].includes(q.kind),
+    }));
+    c.coffees[0].altitude = 1600;
+    c.coffees[0].altitudeThreshold = 1500;
+    const a = {
+      sampleId: c.samples[0].id,
+      responses: {
+        country: c.coffees[0].country,
+        continent: c.coffees[0].continent,
+        altitude: "higher",
+      },
+    };
+    expect(tastingScore(c, [a])).toBe(3);
+    c.coffees[0].altitudeThreshold = 1800;
+    expect(tastingScore(c, [a])).toBe(2);
+  });
+  it("keeps saved colours stable after reordering", () => {
+    const c = newTastingConfig("match"),
+      coffee = c.coffees[0],
+      before = coffeeColor(coffee.id, c.coffees);
+    expect(coffeeColor(coffee.id, [...c.coffees].reverse())).toBe(before);
+  });
+  it("does not publish decaf or custom answer keys", () => {
+    const c = newTastingConfig("match");
+    c.coffees[0].answers = { secret: "right" };
+    c.coffees[0].decaf = true;
+    const p = publicTastingConfig(c);
+    expect(p.coffees.some((c) => "answers" in c || "decaf" in c)).toBe(false);
+  });
+  it("uses separate positive and negative budgets", () => {
+    expect(ratingTotals({ a: 3, b: 3, c: -3, d: -3 })).toEqual({
+      positive: 6,
+      negative: 6,
+    });
+  });
+  it("scopes a custom question to selected samples", () => {
+    const c = newTastingConfig();
+    c.questions = [
+      {
+        id: "custom",
+        kind: "custom",
+        label: "Guess",
+        enabled: true,
+        points: 4,
+        input: "buttons",
+        options: [
+          { id: "x", label: "X" },
+          { id: "y", label: "Y" },
+        ],
+        sampleIds: [c.samples[0].id],
+      },
+    ];
+    c.coffees[0].answers = { custom: "x" };
+    expect(tastingConfigSchema.safeParse(c).success).toBe(true);
+    expect(
+      tastingScore(c, [
+        { sampleId: c.samples[0].id, responses: { custom: "x" } },
+        { sampleId: c.samples[1].id, responses: { custom: "x" } },
+      ]),
+    ).toBe(4);
   });
 });

@@ -1,0 +1,208 @@
+import { z } from "zod";
+import countries from "./country-options.json" with { type: "json" };
+import type {
+  Coffee,
+  PublicTastingConfig,
+  TastingAnswer,
+  TastingConfig,
+} from "./tasting";
+const producingCountries = new Set([
+  "076",
+  "170",
+  "231",
+  "404",
+  "360",
+  "704",
+  "340",
+  "320",
+  "604",
+  "356",
+  "800",
+  "484",
+  "156",
+  "320",
+  "188",
+  "222",
+  "558",
+  "591",
+  "646",
+  "108",
+  "834",
+  "598",
+  "764",
+  "418",
+  "104",
+  "887",
+  "218",
+  "068",
+  "214",
+  "332",
+  "388",
+  "192",
+  "178",
+  "180",
+  "120",
+  "384",
+  "324",
+  "694",
+  "768",
+  "288",
+  "566",
+  "608",
+  "458",
+  "626",
+  "036",
+  "840",
+]);
+export const coffeeCountries = countries.filter((c) =>
+  producingCountries.has(c.id),
+);
+export const questionKinds = [
+  "process",
+  "fermentation",
+  "country",
+  "continent",
+  "altitude",
+  "decaf",
+  "custom",
+] as const;
+export const questionSchema = z.object({
+  id: z.string().min(1).max(80),
+  kind: z.enum(questionKinds),
+  label: z.string().trim().min(1).max(160),
+  enabled: z.boolean(),
+  points: z.number().int().min(0).max(1000),
+  input: z.enum(["buttons", "select"]),
+  options: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(80),
+        label: z.string().trim().min(1).max(120),
+      }),
+    )
+    .max(60),
+  sampleIds: z.array(z.string().uuid()).max(30).optional(),
+});
+export type TastingQuestion = z.infer<typeof questionSchema>;
+export const fermentationLabels = {
+  traditional: "None / traditional",
+  advanced: "Extended / experimental",
+};
+export function questionSet(
+  config: Pick<TastingConfig, "fields" | "points" | "questions">,
+): TastingQuestion[] {
+  if (config.questions) return config.questions;
+  const make = (
+    kind: TastingQuestion["kind"],
+    label: string,
+    enabled: boolean,
+    options: { id: string; label: string }[],
+    points = 1,
+    input: TastingQuestion["input"] = "buttons",
+  ): TastingQuestion => ({
+    id: kind,
+    kind,
+    label,
+    enabled,
+    points,
+    input,
+    options,
+  });
+  return [
+    make(
+      "process",
+      "Processing",
+      config.fields.process,
+      ["washed", "honey", "natural"].map((id) => ({
+        id,
+        label: id[0].toUpperCase() + id.slice(1),
+      })),
+      config.points.process,
+    ),
+    make(
+      "fermentation",
+      "Fermentation",
+      config.fields.fermentation,
+      Object.entries(fermentationLabels).map(([id, label]) => ({ id, label })),
+      config.points.fermentation,
+    ),
+    make(
+      "country",
+      "Origin country",
+      config.fields.origin === "country",
+      coffeeCountries.map((c) => ({ id: c.id, label: c.name })),
+      config.points.origin,
+      "select",
+    ),
+    make(
+      "continent",
+      "Origin continent",
+      config.fields.origin === "continent",
+      [
+        "Africa",
+        "Asia",
+        "Europe",
+        "North America",
+        "South America",
+        "Oceania",
+      ].map((id) => ({ id, label: id })),
+      config.points.origin,
+      "select",
+    ),
+    make(
+      "altitude",
+      "Altitude",
+      config.fields.altitude,
+      [
+        { id: "higher", label: "At least" },
+        { id: "lower", label: "Below" },
+      ],
+      config.points.altitude,
+    ),
+    make("decaf", "Decaf?", false, [
+      { id: "yes", label: "Yes" },
+      { id: "no", label: "No" },
+    ]),
+  ];
+}
+export function sampleQuestions(
+  config: PublicTastingConfig | TastingConfig,
+  sampleId: string,
+) {
+  return questionSet(config).filter(
+    (q) => q.enabled && (!q.sampleIds || q.sampleIds.includes(sampleId)),
+  );
+}
+export function questionAnswer(q: TastingQuestion, answer?: TastingAnswer) {
+  return (
+    answer?.responses?.[q.id] ??
+    (q.kind === "country" || q.kind === "continent"
+      ? answer?.origin
+      : q.kind === "custom" || q.kind === "decaf"
+        ? undefined
+        : answer?.[q.kind])
+  );
+}
+export function correctAnswer(
+  q: TastingQuestion,
+  coffee: Coffee,
+  threshold: number,
+) {
+  return q.kind === "custom"
+    ? coffee.answers?.[q.id] || ""
+    : q.kind === "decaf"
+      ? coffee.decaf
+        ? "yes"
+        : "no"
+      : q.kind === "altitude"
+        ? coffee.altitude >= (coffee.altitudeThreshold ?? threshold)
+          ? "higher"
+          : "lower"
+        : coffee[q.kind];
+}
+export function ratingTotals(ratings: Record<string, number>) {
+  return {
+    positive: Object.values(ratings).reduce((n, v) => n + Math.max(0, v), 0),
+    negative: Object.values(ratings).reduce((n, v) => n + Math.max(0, -v), 0),
+  };
+}

@@ -10,8 +10,10 @@ export function Standings({
   motion,
   animate = revealed,
   role = "host",
+  times,
 }: {
   standings: Standing[];
+  times?: Record<string, string>;
   revealed: boolean;
   palette: string[];
   motion?: PresentationSettings["motion"];
@@ -99,7 +101,7 @@ export function Standings({
         <div
           key={team.id}
           role="listitem"
-          aria-label={`${team.rank}. ${team.name}, ${team.score.toLocaleString()} points`}
+          aria-label={`${team.rank}. ${team.name}, ${team.score.toLocaleString()} points${times?.[team.id] ? `, submitted in ${times[team.id]}` : ""}`}
           className={team.rank === 1 ? "winner" : ""}
           style={
             {
@@ -135,7 +137,12 @@ export function Standings({
                   {team.rank}
                 </span>
               )}
-              <strong>{team.name}</strong>
+              <strong>
+                {team.name}
+                {times?.[team.id] && (
+                  <small className="standing-time">{times[team.id]}</small>
+                )}
+              </strong>
             </span>
           </div>
         </div>
