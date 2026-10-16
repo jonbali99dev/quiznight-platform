@@ -40,6 +40,10 @@ export function Modal({
         ) ?? [],
       );
     const listener = (e: KeyboardEvent) => {
+      const dialogs = document.querySelectorAll(
+        '[role="dialog"][aria-modal="true"]',
+      );
+      if (dialogs[dialogs.length - 1] !== root.current) return;
       if (e.key === "Escape") close.current();
       if (e.key === "Tab") {
         const items = focusable(),

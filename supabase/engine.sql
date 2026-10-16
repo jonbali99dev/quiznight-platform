@@ -369,6 +369,205 @@ begin
 end;$$;
 revoke execute on function quiz_private.round_api(text,jsonb,quiz_private.sessions,quiz_private.entries,boolean) from public,anon,authenticated;
 
+create table quiz_private.tasting_events (
+ id uuid primary key, owner_id uuid not null references auth.users(id),
+ title text not null, config jsonb not null, revision integer not null default 1,
+ code text not null unique check(code ~ '^T[0-9A-F]{5}$'),
+ status text not null default 'draft' check(status in ('draft','open','closed','revealed')),
+ display_token uuid not null default gen_random_uuid(), opened_at timestamptz, deadline timestamptz,
+ closed_at timestamptz, revealed_at timestamptz, created_at timestamptz not null default clock_timestamp(),
+ updated_at timestamptz not null default clock_timestamp()
+);
+create index tasting_events_owner_idx on quiz_private.tasting_events(owner_id);
+create table quiz_private.tasting_entries (
+ id uuid primary key default gen_random_uuid(), event_id uuid not null references quiz_private.tasting_events(id) on delete cascade,
+ user_id uuid not null references auth.users(id), name text not null check(length(name) between 1 and 60),
+ email text not null check(length(email) between 3 and 254), answers jsonb, score integer,
+ submitted_at timestamptz, registered_at timestamptz not null default clock_timestamp(),
+ recovery_token uuid, recovery_expires_at timestamptz, unique(event_id,user_id)
+);
+create index tasting_entries_user_idx on quiz_private.tasting_entries(user_id);
+create index tasting_entries_ranking_idx on quiz_private.tasting_entries(event_id,score desc,submitted_at) where submitted_at is not null;
+create unique index tasting_entries_recovery_idx on quiz_private.tasting_entries(recovery_token) where recovery_token is not null;
+alter table quiz_private.tasting_events enable row level security;
+alter table quiz_private.tasting_entries enable row level security;
+revoke all on quiz_private.tasting_events,quiz_private.tasting_entries from public,anon,authenticated;
+
+create function quiz_private.validate_tasting(c jsonb) returns void language plpgsql set search_path='' as $$
+declare coffee jsonb; sample jsonb; field text; ids text[]='{}'; sample_ids text[]='{}'; labels text[]='{}';
+begin
+ if jsonb_typeof(c) is distinct from 'object' or pg_column_size(c)>100000 then raise exception 'Tasting setup is missing or too large';end if;
+ if coalesce(c->>'mode','') not in ('identify','match') or coalesce(c->>'labelStyle','') not in ('letters','numbers') or coalesce(c->>'durationMinutes','') !~ '^[0-9]+$' or (c->>'durationMinutes')::integer not between 5 and 180 or length(coalesce(c->>'instructions',''))>3000 then raise exception 'Choose a format and a duration from 5 to 180 minutes';end if;
+ if jsonb_typeof(c->'fields') is distinct from 'object' or jsonb_typeof(c->'points') is distinct from 'object' then raise exception 'Question settings are required';end if;
+ foreach field in array array['process','fermentation','altitude'] loop
+  if jsonb_typeof(c->'fields'->field) is distinct from 'boolean' then raise exception 'Choose the identification questions';end if;
+ end loop;
+ if coalesce(c->'fields'->>'origin','') not in ('none','country','continent') or coalesce(c->'fields'->>'altitudeThreshold','') !~ '^[0-9]+$' or (c->'fields'->>'altitudeThreshold')::integer not between 0 and 6000 then raise exception 'Choose an origin prompt and altitude threshold';end if;
+ if c->>'mode'='identify' and c->'fields'->>'process'='false' and c->'fields'->>'fermentation'='false' and c->'fields'->>'origin'='none' and c->'fields'->>'altitude'='false' then raise exception 'Enable at least one identification question';end if;
+ foreach field in array array['process','fermentation','origin','altitude','match'] loop
+  if coalesce(c->'points'->>field,'') !~ '^[0-9]+$' or (c->'points'->>field)::integer not between 0 and 1000 then raise exception 'Use fixed whole points from 0 to 1000';end if;
+ end loop;
+ if jsonb_typeof(c->'coffees') is distinct from 'array' or jsonb_array_length(c->'coffees') not between 1 and 30 or jsonb_typeof(c->'samples') is distinct from 'array' or jsonb_array_length(c->'samples') not between 1 and 30 then raise exception 'Use 1 to 30 coffees and samples';end if;
+ for coffee in select value from jsonb_array_elements(c->'coffees') loop
+  if coffee->>'id' is null then raise exception 'Coffee ID is required';end if;perform (coffee->>'id')::uuid;
+  if coffee->>'id'=any(ids) then raise exception 'Coffee IDs must be unique';end if;ids=array_append(ids,coffee->>'id');
+  if length(trim(coalesce(coffee->>'name',''))) not between 1 and 160 or length(coalesce(coffee->>'roaster',''))>120 or length(coalesce(coffee->>'origin',''))>240 or length(coalesce(coffee->>'varietal',''))>240 or length(coalesce(coffee->>'notes',''))>1000 then raise exception 'Coffee details are missing or too long';end if;
+  if coalesce(coffee->>'process','') not in ('washed','honey','natural') or coalesce(coffee->>'fermentation','') not in ('traditional','advanced') or coalesce(coffee->>'country','') !~ '^[0-9]{3}$' or coalesce(coffee->>'continent','') not in ('Africa','Asia','Europe','North America','South America','Oceania') or coalesce(coffee->>'altitude','') !~ '^[0-9]+$' or (coffee->>'altitude')::integer not between 0 and 6000 then raise exception 'Choose valid coffee answers';end if;
+ end loop;
+ for sample in select value from jsonb_array_elements(c->'samples') loop
+  if sample->>'id' is null then raise exception 'Sample ID is required';end if;perform (sample->>'id')::uuid;
+  if sample->>'id'=any(ids) or sample->>'id'=any(sample_ids) or upper(sample->>'label')=any(labels) or coalesce(sample->>'label','') !~ '^[A-Za-z0-9]{1,3}$' or not coalesce(sample->>'coffeeId','')=any(ids) then raise exception 'Use unique sample labels and separate sample IDs linked to a coffee';end if;
+  sample_ids=array_append(sample_ids,sample->>'id');labels=array_append(labels,upper(sample->>'label'));
+ end loop;
+end;$$;
+
+create function quiz_private.tasting_coffee(c jsonb) returns jsonb language sql immutable set search_path='' as $$
+ select jsonb_build_object('id',c->>'id','name',c->>'name','roaster',c->>'roaster','origin',c->>'origin','process',c->>'process','fermentation',c->>'fermentation','varietal',c->>'varietal','notes',c->>'notes');
+$$;
+create function quiz_private.tasting_public_config(c jsonb) returns jsonb language sql immutable set search_path='' as $$
+ select jsonb_build_object('mode',c->>'mode','durationMinutes',c->'durationMinutes','labelStyle',c->>'labelStyle','instructions',c->>'instructions',
+ 'fields',jsonb_build_object('process',c->'fields'->'process','fermentation',c->'fields'->'fermentation','origin',c->'fields'->>'origin','altitude',c->'fields'->'altitude','altitudeThreshold',c->'fields'->'altitudeThreshold'),
+ 'points',jsonb_build_object('process',c->'points'->'process','fermentation',c->'points'->'fermentation','origin',c->'points'->'origin','altitude',c->'points'->'altitude','match',c->'points'->'match'),
+ 'samples',(select jsonb_agg(jsonb_build_object('id',s->>'id','label',s->>'label') order by n) from jsonb_array_elements(c->'samples') with ordinality a(s,n)),
+ 'coffees',case when c->>'mode'='match' then (select jsonb_agg(quiz_private.tasting_coffee(v) order by lower(v->>'roaster'),lower(v->>'name'),v->>'id') from jsonb_array_elements(c->'coffees') v) else '[]'::jsonb end);
+$$;
+create function quiz_private.tasting_status(t quiz_private.tasting_events) returns text language sql volatile set search_path='' as $$
+ select case when t.status='open' and clock_timestamp()>=t.deadline then 'closed' else t.status end;
+$$;
+create function quiz_private.score_tasting(c jsonb,guesses jsonb) returns integer language plpgsql immutable set search_path='' as $$
+declare sample jsonb; coffee jsonb; guess jsonb; seen text[]='{}'; score integer=0; field text; answer text;
+begin
+ if jsonb_typeof(guesses) is distinct from 'array' or jsonb_array_length(guesses)>jsonb_array_length(c->'samples') then raise exception 'Submit a valid sample form';end if;
+ for guess in select value from jsonb_array_elements(guesses) loop
+  if jsonb_typeof(guess) is distinct from 'object' or guess-array['sampleId','coffeeId','process','fermentation','origin','altitude']<>'{}'::jsonb then raise exception 'Only guesses may be submitted; keep personal notes on your device';end if;
+  select v into sample from jsonb_array_elements(c->'samples') v where v->>'id'=guess->>'sampleId';
+  if sample is null or sample->>'id'=any(seen) then raise exception 'Choose each available sample once';end if;seen=array_append(seen,sample->>'id');
+  select v into coffee from jsonb_array_elements(c->'coffees') v where v->>'id'=sample->>'coffeeId';
+  if c->>'mode'='match' then
+   answer=coalesce(guess->>'coffeeId','');
+   if answer<>'' and not exists(select 1 from jsonb_array_elements(c->'coffees') v where v->>'id'=answer) then raise exception 'Choose an available coffee';end if;
+   if answer=coffee->>'id' then score=score+(c->'points'->>'match')::integer;end if;
+  else
+   foreach field in array array['process','fermentation','origin','altitude'] loop
+    answer=coalesce(guess->>field,'');if answer='' then continue;end if;
+    if field='process' and answer not in ('washed','honey','natural') or field='fermentation' and answer not in ('traditional','advanced') or field='altitude' and answer not in ('higher','lower') then raise exception 'Choose a valid identification answer';end if;
+    if field='origin' and c->'fields'->>'origin'='country' and answer !~ '^[0-9]{3}$' or field='origin' and c->'fields'->>'origin'='continent' and answer not in ('Africa','Asia','Europe','North America','South America','Oceania') then raise exception 'Choose a valid origin';end if;
+    if (field in ('process','fermentation') and c->'fields'->>field='true' and answer=coffee->>field)
+     or (field='origin' and c->'fields'->>'origin' in ('country','continent') and answer=coffee->>(c->'fields'->>'origin'))
+     or (field='altitude' and c->'fields'->>'altitude'='true' and answer=case when (coffee->>'altitude')::integer >= (c->'fields'->>'altitudeThreshold')::integer then 'higher' else 'lower' end)
+    then score=score+(c->'points'->>field)::integer;end if;
+   end loop;
+  end if;
+ end loop;
+ return score;
+end;$$;
+create function quiz_private.tasting_standings(eid uuid) returns jsonb language sql stable set search_path='' as $$
+ with ranked as (select en.id,en.name,en.score,en.submitted_at,rank() over(order by en.score desc,en.submitted_at) place,
+ greatest(0,floor(extract(epoch from(en.submitted_at-ev.opened_at))*1000)) elapsed
+ from quiz_private.tasting_entries en join quiz_private.tasting_events ev on ev.id=en.event_id where en.event_id=eid and en.submitted_at is not null)
+ select coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'score',score,'rank',place,'submittedAt',submitted_at,'elapsedMs',elapsed) order by place,id),'[]'::jsonb) from ranked;
+$$;
+
+create function quiz_private.tasting_api(action text,payload jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
+declare uid uuid=auth.uid(); event quiz_private.tasting_events; entry quiz_private.tasting_entries; cfg jsonb; incoming jsonb=payload->'event';
+ owner boolean; phase text; result jsonb; arrival timestamptz=clock_timestamp(); new_id uuid; new_code text; sample jsonb; coffee jsonb;
+begin
+ if uid is null then raise exception 'Join or sign in first' using errcode='42501';end if;
+ if action='tasting_save' then
+  if not quiz_private.is_host() then raise exception 'Host access is required' using errcode='42501';end if;
+  if length(trim(coalesce(incoming->>'title',''))) not between 1 and 160 then raise exception 'Name this tasting';end if;
+  cfg=incoming->'config';perform quiz_private.validate_tasting(cfg);new_id=(incoming->>'id')::uuid;if new_id is null then raise exception 'Event ID is required';end if;
+  select * into event from quiz_private.tasting_events where id=new_id for update;
+  if found then
+   if event.owner_id<>uid then raise exception 'This tasting belongs to another organiser' using errcode='42501';end if;
+   if event.status<>'draft' then raise exception 'Started tastings keep their original setup. Duplicate this event to make changes.';end if;
+   if event.revision is distinct from (incoming->>'revision')::integer then raise exception 'This setup changed in another window. Reload it before saving.';end if;
+   update quiz_private.tasting_events set title=trim(incoming->>'title'),config=cfg,revision=revision+1,updated_at=arrival where id=new_id returning * into event;
+  else
+   loop
+    new_code='T'||upper(substr(replace(gen_random_uuid()::text,'-',''),1,5));
+    begin insert into quiz_private.tasting_events(id,owner_id,title,config,code) values(new_id,uid,trim(incoming->>'title'),cfg,new_code) returning * into event;exit;
+    exception when unique_violation then
+     if exists(select 1 from quiz_private.tasting_events where id=new_id) then raise exception 'This event ID already exists';end if;
+    end;
+   end loop;
+  end if;
+  return (to_jsonb(event)-'owner_id'-'display_token')||jsonb_build_object('mode',cfg->>'mode');
+ end if;
+ if action in ('tasting_action','tasting_duplicate','tasting_recover') then
+  select * into event from quiz_private.tasting_events where id=(payload->>'id')::uuid or code=upper(trim(payload->>'code')) for update;
+ else select * into event from quiz_private.tasting_events where id=(payload->>'id')::uuid or code=upper(trim(payload->>'code')) for share;end if;
+ if not found then raise exception 'Tasting not found';end if;
+ cfg=event.config;owner=event.owner_id=uid and quiz_private.is_host();phase=quiz_private.tasting_status(event);
+ select * into entry from quiz_private.tasting_entries where event_id=event.id and user_id=uid;
+ if action='tasting_info' then
+  return jsonb_build_object('id',event.id,'title',event.title,'code',event.code,'status',phase,'mode',cfg->>'mode','instructions',cfg->>'instructions','durationMinutes',cfg->'durationMinutes','serverTime',clock_timestamp(),'deadline',event.deadline);
+ elsif action='tasting_join' then
+  if entry.id is not null then return jsonb_build_object('id',event.id,'entry',entry.id);end if;
+  if phase not in ('draft','open') then raise exception 'This tasting is closed';end if;
+  if length(trim(coalesce(payload->>'name',''))) not between 1 and 60 then raise exception 'Enter your name (up to 60 characters)';end if;
+  if length(trim(coalesce(payload->>'email',''))) not between 3 and 254 or trim(payload->>'email') !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' then raise exception 'Enter a valid email address. Verification is not required.';end if;
+  insert into quiz_private.tasting_entries(event_id,user_id,name,email) values(event.id,uid,trim(payload->>'name'),lower(trim(payload->>'email'))) on conflict(event_id,user_id) do nothing;
+  select * into entry from quiz_private.tasting_entries where event_id=event.id and user_id=uid;
+  return jsonb_build_object('id',event.id,'entry',entry.id);
+ elsif action='tasting_recover' then
+  select * into entry from quiz_private.tasting_entries where event_id=event.id and recovery_token=(payload->>'token')::uuid and recovery_expires_at>clock_timestamp() for update;
+  if not found then raise exception 'Recovery link is invalid or expired';end if;
+  if exists(select 1 from quiz_private.tasting_entries en where en.event_id=event.id and en.user_id=uid and en.id<>entry.id) then raise exception 'This browser is already registered for this tasting';end if;
+  update quiz_private.tasting_entries set user_id=uid,recovery_token=null,recovery_expires_at=null where id=entry.id;
+  return jsonb_build_object('id',event.id);
+ elsif action in ('tasting_action','tasting_duplicate','tasting_export') then
+  if not owner then raise exception 'Only this tasting’s organiser can do that' using errcode='42501';end if;
+  if action='tasting_export' then return jsonb_build_object('title',event.title,'standings',quiz_private.tasting_standings(event.id),'entries',coalesce((select jsonb_agg(jsonb_build_object('id',en.id,'name',en.name,'email',en.email,'answers',en.answers,'score',en.score,'submittedAt',en.submitted_at)) from quiz_private.tasting_entries en where en.event_id=event.id),'[]'));end if;
+  if action='tasting_duplicate' then
+   loop
+    new_id=gen_random_uuid();new_code='T'||upper(substr(replace(new_id::text,'-',''),1,5));
+    begin insert into quiz_private.tasting_events(id,owner_id,title,config,code) values(new_id,uid,left(event.title||' · copy',160),cfg,new_code);exit;exception when unique_violation then null;end;
+   end loop;
+   return jsonb_build_object('id',new_id);
+  end if;
+  case payload->>'command'
+  when 'start' then
+   if event.status<>'draft' then raise exception 'This tasting was already started';end if;
+   update quiz_private.tasting_events set status='open',opened_at=arrival,deadline=arrival+make_interval(mins=>(cfg->>'durationMinutes')::integer),revision=revision+1 where id=event.id;
+  when 'close' then
+   if phase<>'open' then raise exception 'Only an open tasting can be closed';end if;
+   update quiz_private.tasting_events set status='closed',closed_at=arrival,revision=revision+1 where id=event.id;
+  when 'reveal' then
+   if phase not in ('closed','revealed') then raise exception 'Close the tasting before publishing results';end if;
+   if event.status<>'revealed' then update quiz_private.tasting_events set status='revealed',revealed_at=arrival,revision=revision+1 where id=event.id;end if;
+  when 'recover_entry' then
+   update quiz_private.tasting_entries set recovery_token=gen_random_uuid(),recovery_expires_at=arrival+interval '10 minutes' where id=(payload->>'entryId')::uuid and event_id=event.id returning * into entry;
+   if not found then raise exception 'Participant not found';end if;
+   return jsonb_build_object('token',entry.recovery_token);
+  else raise exception 'Unsupported tasting command';end case;
+  return '{"ok":true}';
+ elsif action='tasting_submit' then
+  if entry.id is null then raise exception 'Join this tasting first' using errcode='42501';end if;
+  select * into entry from quiz_private.tasting_entries where id=entry.id for update;
+  if entry.submitted_at is not null then return jsonb_build_object('accepted',true,'duplicate',true,'submittedAt',entry.submitted_at);end if;
+  if phase<>'open' or arrival<event.opened_at or arrival>=event.deadline then raise exception 'The submission window is closed';end if;
+  update quiz_private.tasting_entries set answers=payload->'answers',score=quiz_private.score_tasting(cfg,payload->'answers'),submitted_at=arrival where id=entry.id;
+  return jsonb_build_object('accepted',true,'submittedAt',arrival);
+ elsif action in ('tasting_state','tasting_pulse') then
+  if not owner and entry.id is null and coalesce(payload->>'token','')<>event.display_token::text then raise exception 'Join this tasting first' using errcode='42501';end if;
+  if payload ? 'token' and payload->>'token' is distinct from event.display_token::text then raise exception 'Invalid results link' using errcode='42501';end if;
+  result=jsonb_build_object('id',event.id,'title',event.title,'code',event.code,'status',phase,'mode',cfg->>'mode','revision',event.revision,'serverTime',clock_timestamp(),'deadline',event.deadline,'openedAt',event.opened_at,'entryCount',(select count(*) from quiz_private.tasting_entries en where en.event_id=event.id),'submittedCount',(select count(*) from quiz_private.tasting_entries en where en.event_id=event.id and en.submitted_at is not null),'submitted',entry.submitted_at is not null);
+  if action='tasting_pulse' then return result;end if;
+  result=result||jsonb_build_object('config',quiz_private.tasting_public_config(cfg),'standings',case when owner or phase='revealed' then quiz_private.tasting_standings(event.id) else '[]'::jsonb end);
+  if entry.id is not null then result=result||jsonb_build_object('entry',jsonb_build_object('id',entry.id,'name',entry.name,'email',entry.email,'submittedAt',entry.submitted_at,'answers',coalesce(entry.answers,'[]'::jsonb))||case when phase='revealed' then jsonb_build_object('score',entry.score) else '{}'::jsonb end);end if;
+  if phase='revealed' then
+   select jsonb_agg(jsonb_build_object('sampleId',s->>'id','coffee',quiz_private.tasting_coffee(c),'country',c->>'country','continent',c->>'continent','altitude',case when (c->>'altitude')::integer >= (cfg->'fields'->>'altitudeThreshold')::integer then 'higher' else 'lower' end) order by n) into coffee
+    from jsonb_array_elements(cfg->'samples') with ordinality samples(s,n) join jsonb_array_elements(cfg->'coffees') coffees(c) on c->>'id'=s->>'coffeeId';
+   result=result||jsonb_build_object('reveal',coffee);
+  end if;
+  if owner then result=result||jsonb_build_object('owner',true,'hostConfig',cfg,'displayToken',event.display_token,'hostEntries',coalesce((select jsonb_agg(jsonb_build_object('id',en.id,'name',en.name,'email',en.email,'submittedAt',en.submitted_at,'score',en.score) order by en.registered_at) from quiz_private.tasting_entries en where en.event_id=event.id),'[]'));end if;
+  return result;
+ end if;
+ raise exception 'Unsupported tasting action';
+end;$$;
+revoke execute on function quiz_private.validate_tasting(jsonb),quiz_private.tasting_coffee(jsonb),quiz_private.tasting_public_config(jsonb),quiz_private.tasting_status(quiz_private.tasting_events),quiz_private.score_tasting(jsonb,jsonb),quiz_private.tasting_standings(uuid),quiz_private.tasting_api(text,jsonb) from public,anon,authenticated;
+
 create function quiz_private.api(action text,payload jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
 declare uid uuid=auth.uid(); ishost boolean=quiz_private.is_host(); s quiz_private.sessions; d quiz_private.decks;
  e quiz_private.entries; a quiz_private.attempts; response_record quiz_private.responses; slide jsonb; current_slide jsonb; result jsonb; ids jsonb;
@@ -378,11 +577,13 @@ declare uid uuid=auth.uid(); ishost boolean=quiz_private.is_host(); s quiz_priva
 begin
  if uid is null then raise exception 'Join or sign in before continuing' using errcode='42501';end if;
  if payload is null then payload='{}';end if;
+ if action like 'tasting_%' then return quiz_private.tasting_api(action,payload);end if;
 
  if action='library' then
   if not ishost then raise exception 'Your account does not have host access' using errcode='42501';end if;
   return jsonb_build_object('decks',coalesce((select jsonb_agg(to_jsonb(q) order by q.updated_at desc) from (select id,title,slides,settings,updated_at,revision from quiz_private.decks where owner_id=uid and not archived) q),'[]'),
-   'sessions',coalesce((select jsonb_agg(to_jsonb(q) order by q.created_at desc) from (select id,title,code,mode,status,created_at from quiz_private.sessions where owner_id=uid) q),'[]'));
+   'sessions',coalesce((select jsonb_agg(to_jsonb(q) order by q.created_at desc) from (select id,title,code,mode,status,created_at from quiz_private.sessions where owner_id=uid) q),'[]'),
+   'tastings',coalesce((select jsonb_agg(to_jsonb(q) order by q.created_at desc) from (select t.id,t.title,t.code,t.config->>'mode' as mode,quiz_private.tasting_status(t) as status,t.created_at from quiz_private.tasting_events t where t.owner_id=uid) q),'[]'));
  elsif action='save_deck' then
   if not ishost then raise exception 'Host access required' using errcode='42501';end if;
   deckinput=payload->'deck';if length(trim(coalesce(deckinput->>'title',''))) not between 1 and 160 then raise exception 'Give your deck a name of up to 160 characters';end if;

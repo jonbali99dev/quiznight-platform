@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   BookOpen,
   Copy,
+  Coffee,
   Folder,
   Layers,
   LogOut,
@@ -20,7 +21,9 @@ import { Brand, Empty, Modal, Notice } from "./ui";
 import { SlideView } from "./slide-view";
 import { Editor } from "./editor";
 import { Login } from "./login";
+import type { TastingSummary } from "@/lib/tasting";
 export function Studio() {
+  const [tastings, setTastings] = useState<TastingSummary[]>([]);
   const [decks, setDecks] = useState<Deck[]>([]),
     [events, setEvents] = useState<SessionSummary[]>([]),
     [selected, setSelected] = useState<Deck | null>(null),
@@ -39,11 +42,14 @@ export function Studio() {
       const { data } = await client().auth.getUser();
       if (data.user && !data.user.is_anonymous) {
         setUser(data.user.email ?? "Host");
-        const r = await api<{ decks: Deck[]; sessions: SessionSummary[] }>(
-          "library",
-        );
+        const r = await api<{
+          decks: Deck[];
+          sessions: SessionSummary[];
+          tastings?: TastingSummary[];
+        }>("library");
         setDecks(r.decks);
         setEvents(r.sessions);
+        setTastings(r.tastings || []);
       } else setUser(null);
     } catch (e) {
       setError((e as Error).message);
@@ -141,6 +147,13 @@ export function Studio() {
             Quiz nights<span>{events.length}</span>
           </button>
           <button
+            className={tab === "tastings" ? "active" : ""}
+            onClick={() => setTab("tastings")}
+          >
+            <Coffee size={19} />
+            Tastings<span>{tastings.length}</span>
+          </button>
+          <button
             className={tab === "guide" ? "active" : ""}
             onClick={() => setTab("guide")}
           >
@@ -151,7 +164,7 @@ export function Studio() {
         <div className="sidebar-bottom">
           <a href="/join" className="participant-link">
             <Users size={18} />
-            Join a quiz night
+            Join an event
             <ArrowUpRight size={16} />
           </a>
           <button
@@ -163,6 +176,7 @@ export function Studio() {
                     setUser(null);
                     setDecks([]);
                     setEvents([]);
+                    setTastings([]);
                   })
                 : setLogin(true)
             }
@@ -349,6 +363,52 @@ export function Studio() {
                   >
                     Go to my decks
                   </button>
+                }
+              />
+            )}
+          </>
+        ) : tab === "tastings" ? (
+          <>
+            <div className="page-heading">
+              <div>
+                <h1>Tastings</h1>
+                <p>Phone-first cuppings, with or without a shared screen.</p>
+              </div>
+              <a className="button primary" href="/tastings/new">
+                <Plus size={19} />
+                Create a tasting
+              </a>
+            </div>
+            {error && <Notice>{error}</Notice>}
+            <div className="event-list">
+              {tastings.map((t) => (
+                <a key={t.id} className="event-row" href={`/tastings/${t.id}`}>
+                  <span className="event-icon">
+                    <Coffee />
+                  </span>
+                  <div>
+                    <h3>{t.title}</h3>
+                    <p>
+                      {t.mode === "match"
+                        ? "Match the coffees"
+                        : "Identify processing"}{" "}
+                      · {new Date(t.created_at).toLocaleDateString("en-AU")}
+                    </p>
+                  </div>
+                  <span className="badge">{t.status}</span>
+                  <strong>{t.code}</strong>
+                  <ArrowRight />
+                </a>
+              ))}
+            </div>
+            {!tastings.length && (
+              <Empty
+                title="Set up a cupping"
+                body="Choose processing identification or blind coffee matching. Participants join with their name and email."
+                action={
+                  <a className="button primary" href="/tastings/new">
+                    Create a tasting
+                  </a>
                 }
               />
             )}
