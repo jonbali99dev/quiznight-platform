@@ -166,3 +166,27 @@ checks run every 15 seconds during a participant’s tasting, 5 seconds on the o
 and display, and slow down in the background and after publication. No per-answer
 broadcasts or background scheduler are needed. Run `npm run test:database:local` to
 exercise the cupping contracts alongside the existing quiz and special-round checks.
+
+### Event setup and shared results
+
+The Events library combines presentation quizzes, blind coffee matching and processing
+identification. Create opens the format chooser; Host opens that setup’s controls.
+Started tasting setups stay frozen; Reuse creates a fresh copy.
+
+Identification uses compact optional question rows, each with points, answer layout
+and sample scope. Country and continent can both be enabled. Country options start
+from a curated producing-country list and can be narrowed for multiple-choice questions.
+Each coffee has its own altitude threshold, decaf answer and custom-question answer key.
+Saved colours stay with coffees through reordering and result charts.
+
+Optional coffee ratings use separate positive/negative budgets of six, capped at a
+signed -3..3 per sample. Button taps stay local; Submit coffee ratings sends one final
+ballot. Ratings never change quiz points. Published summaries show identification
+accuracy and preference totals; tasting standings include submission duration.
+
+Tasting presentation controls choose Join, Progress, Coffee reveals, Favourites or
+Standings. Intro text and enabled sections are editable in setup. Once results are
+published (or a quiz is finished), Create results link stores an aggregate snapshot
+for public reading. Names are anonymised unless explicitly included. Emails, private
+notes, UUID identities and individual answer sheets are excluded. Revoke link removes
+access; publishing again creates a new link. Public viewers don’t need an account.

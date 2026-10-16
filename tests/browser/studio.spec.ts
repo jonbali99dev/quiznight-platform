@@ -70,8 +70,9 @@ test("overflow warning stays clear on a new deck and catches real clipped text",
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   const warning = page.getByText(
     "Content extends outside this slide. Reduce the text size, padding or amount of text.",
@@ -110,8 +111,9 @@ test("preview geometry stays fixed across pointer movement and phone content cha
 }) => {
   await page.setViewportSize({ width: 1365, height: 900 });
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   await page
     .getByRole("combobox", { name: "Slide type", exact: true })
@@ -150,8 +152,9 @@ test("two-screen preview simulates phone submissions and grows venue bars only o
     return r.fulfill({ json: {} });
   });
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   await page
     .getByRole("combobox", { name: "Slide type", exact: true })
@@ -222,11 +225,9 @@ test("studio has no horizontal overflow on a narrow screen", async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await expect(
-    page.getByRole("button", { name: "Create a deck", exact: true }),
+    page.getByRole("button", { name: "Create", exact: true }),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Create a deck", exact: true })
-    .focus();
+  await page.getByRole("button", { name: "Create", exact: true }).focus();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -328,8 +329,9 @@ test("preview keeps every slide at 16:9 and hides choices until its countdown fi
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   const frame = page.locator(".editor-canvas .slide-frame");
   for (const kind of [
@@ -381,8 +383,9 @@ test("deck backgrounds inherit and individual slides override them", async ({
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   await page.getByRole("button", { name: "Deck style", exact: true }).click();
   await page.getByLabel("Background colour", { exact: true }).fill("#123456");
@@ -535,8 +538,9 @@ test("venue fullscreen hides console chrome and preserves the slide ratio", asyn
 
 test("picture layouts stay inside the fixed canvas", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   await page
     .getByRole("combobox", { name: "Slide type", exact: true })
@@ -584,8 +588,9 @@ test("editor sections keep image controls together and allow image-only slides",
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   for (const name of [
     "Layout",
@@ -624,8 +629,9 @@ test("venue map fills the slide, uses dots and reveals country names", async ({
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   await page
     .getByRole("combobox", { name: "Slide type", exact: true })
@@ -667,8 +673,9 @@ test("venue map fills the slide, uses dots and reveals country names", async ({
 
 test("join preview centres its QR, code and address", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   await page
     .getByRole("combobox", { name: "Slide type", exact: true })
@@ -835,8 +842,9 @@ test("leaderboard animation settles on the actual names, ranks and scores", asyn
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   await page
     .getByRole("combobox", { name: "Slide type", exact: true })
@@ -1120,8 +1128,9 @@ test("quiz and standings reveals animate during natural playback", async ({
 }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   await page
     .getByRole("combobox", { name: "Slide type", exact: true })
@@ -1351,8 +1360,9 @@ test("preview explains reduced motion instead of silently skipping animations", 
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   await page.getByRole("button", { name: "Preview", exact: true }).click();
   await expect(
@@ -1367,7 +1377,7 @@ test("Studio removes the redundant header bar and placeholder brand symbol", asy
 }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Studio", exact: true }),
+    page.getByRole("heading", { name: "Events", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".topbar,.brand-mark,.brand-dot")).toHaveCount(0);
   await expect(page.locator(".brand-symbol")).toHaveCSS(
@@ -1388,8 +1398,9 @@ test("automatic preview marks everyones vote before tally and correct answer", a
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   await page
     .getByRole("combobox", { name: "Slide type", exact: true })
@@ -1513,8 +1524,9 @@ test("sensory workflow previews one complete form and a separate answer reveal",
     return r.fulfill({ json: {} });
   });
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   await page
     .getByRole("button", { name: "+ Sensory round", exact: true })
@@ -1573,8 +1585,9 @@ test("pour preview compresses a photo locally and excludes own pour from ranked 
     return r.fulfill({ json: {} });
   });
   await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page
-    .getByRole("button", { name: "Create a deck", exact: true })
+    .getByRole("button", { name: "Presentation quiz", exact: false })
     .click();
   await page
     .getByRole("button", { name: "+ Pour competition", exact: true })

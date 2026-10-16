@@ -4,6 +4,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { useTasting } from "@/lib/use-tasting";
 import { Standings } from "./standings";
 import { Brand, Notice } from "./ui";
+import { TastingResultsView, submissionDuration } from "./tasting-results";
 import { TastingClock } from "./tasting-form";
 export function TastingDisplay({ id }: { id: string }) {
   const [token, setToken] = useState<string | null>(null);
@@ -23,6 +24,29 @@ function Results({ id, token }: { id: string; token: string }) {
   useEffect(() => {
     if (state?.code) setJoinUrl(`${location.origin}/join?code=${state.code}`);
   }, [state?.code]);
+  const sections = (
+    ["join", "progress", "coffees", "favourites", "standings"] as const
+  ).filter(
+    (section) =>
+      state &&
+      state.config.presentation?.[
+        (
+          {
+            join: "showJoin",
+            progress: "showProgress",
+            coffees: "showCoffees",
+            favourites: "showFavourites",
+            standings: "showStandings",
+          } as const
+        )[section]
+      ] !== false &&
+      (section !== "favourites" || state?.config.ratings === true) &&
+      (!["coffees", "favourites", "standings"].includes(section) ||
+        state?.status === "revealed"),
+  );
+  const requested = state?.presentationSection || "join";
+  const section: string =
+    sections.find((section) => section === requested) || sections[0] || "none";
   return (
     <main className="tasting-display">
       <header>
@@ -42,31 +66,60 @@ function Results({ id, token }: { id: string; token: string }) {
       {state && (
         <section>
           <h1>{state.title}</h1>
-          {state.status === "revealed" ? (
+          {section === "none" ? (
+            <p>Enable a presentation section in setup.</p>
+          ) : state.status === "revealed" &&
+            ["coffees", "favourites", "standings"].includes(section) ? (
             <>
-              <Standings
-                standings={state.standings}
-                revealed
-                palette={[
-                  "#6357d7",
-                  "#ee8e7b",
-                  "#52978c",
-                  "#9673ca",
-                  "#d59c41",
-                ]}
-                role="display"
-              />
+              {section === "standings" ? (
+                <div className="slide-frame tasting-standings-frame">
+                  <Standings
+                    standings={state.standings}
+                    revealed
+                    palette={[
+                      "#66589e",
+                      "#da947c",
+                      "#72a39b",
+                      "#9673ca",
+                      "#d59c41",
+                    ]}
+                    role="display"
+                    times={Object.fromEntries(
+                      state.standings.map((s) => [
+                        s.id,
+                        submissionDuration(s.elapsedMs),
+                      ]),
+                    )}
+                  />
+                </div>
+              ) : (
+                state.summary && (
+                  <TastingResultsView
+                    summary={state.summary}
+                    section={
+                      section === "favourites" ? "favourites" : "coffees"
+                    }
+                  />
+                )
+              )}
               <p>Highest score wins · earliest submission breaks ties</p>
             </>
           ) : (
             <div className="tasting-display-lobby">
               <div>
+                {section === "join" && state.config.presentation?.intro && (
+                  <p>{state.config.presentation.intro}</p>
+                )}
                 <h2>
-                  {state.status === "closed"
-                    ? "Results coming soon"
-                    : "Join the tasting"}
+                  {section === "progress"
+                    ? "Tasting progress"
+                    : state.status === "closed"
+                      ? "Results coming soon"
+                      : "Join the tasting"}
                 </h2>
-                <strong className="tasting-code">{state.code}</strong>
+                {section === "join" && (
+                  <strong className="tasting-code">{state.code}</strong>
+                )}
                 <p>
                   {state.submittedCount} submissions · {state.entryCount}{" "}
                   participants
@@ -78,7 +131,7 @@ function Results({ id, token }: { id: string; token: string }) {
                   />
                 )}
               </div>
-              {joinUrl && (
+              {section === "join" && joinUrl && (
                 <QRCodeSVG
                   value={joinUrl}
                   size={280}

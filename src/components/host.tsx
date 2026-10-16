@@ -1,4 +1,5 @@
 "use client";
+import { EventSharing } from "./event-sharing";
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -432,6 +433,7 @@ export function Host({ id }: { id: string }) {
               </p>
             )}
           </section>
+          {finished && <EventSharing id={id} type="quiz" />}
           <section className="host-standings">
             <div className="section-heading">
               <h3>Host standings</h3>

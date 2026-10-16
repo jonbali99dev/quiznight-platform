@@ -23,10 +23,12 @@ export function Modal({
   title,
   children,
   onClose,
+  focusInput = true,
 }: {
   title: string;
   children: React.ReactNode;
   onClose: () => void;
+  focusInput?: boolean;
 }) {
   const root = useRef<HTMLElement>(null),
     close = useRef(onClose);
@@ -62,7 +64,8 @@ export function Modal({
     const old = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     (
-      root.current?.querySelector<HTMLElement>("input") ?? focusable()[0]
+      (focusInput ? root.current?.querySelector<HTMLElement>("input") : null) ??
+      focusable()[0]
     )?.focus();
     return () => {
       document.removeEventListener("keydown", listener);

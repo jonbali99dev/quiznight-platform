@@ -1,5 +1,11 @@
 import { z } from "zod";
 import type { Standing } from "./model";
+import {
+  questionSchema,
+  sampleQuestions,
+  questionAnswer,
+  correctAnswer,
+} from "./tasting-questions";
 export const processes = ["washed", "honey", "natural"] as const;
 export const fermentations = ["traditional", "advanced"] as const;
 export const continents = [
@@ -26,6 +32,14 @@ export const tastingPointsSchema = z.object({
 });
 export const coffeeSchema = z.object({
   id: z.string().uuid(),
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  originCode: z.string().max(12).optional(),
+  altitudeThreshold: z.number().int().min(0).max(6000).optional(),
+  decaf: z.boolean().optional(),
+  answers: z.record(z.string(), z.string().max(80)).optional(),
   name: z.string().trim().min(1).max(160),
   roaster: z.string().max(120),
   origin: z.string().max(240),
@@ -39,6 +53,26 @@ export const coffeeSchema = z.object({
 });
 export const tastingConfigSchema = z
   .object({
+    questions: z.array(questionSchema).max(20).optional(),
+    ratings: z.boolean().optional(),
+    choiceDetails: z
+      .object({
+        roaster: z.boolean(),
+        name: z.boolean(),
+        origin: z.boolean(),
+        process: z.boolean(),
+      })
+      .optional(),
+    presentation: z
+      .object({
+        intro: z.string().max(2000),
+        showJoin: z.boolean(),
+        showProgress: z.boolean(),
+        showCoffees: z.boolean(),
+        showFavourites: z.boolean(),
+        showStandings: z.boolean(),
+      })
+      .optional(),
     mode: z.enum(["identify", "match"]),
     durationMinutes: z.number().int().min(5).max(180),
     labelStyle: z.enum(["letters", "numbers"]),
@@ -63,6 +97,44 @@ export const tastingConfigSchema = z
       .max(30),
   })
   .superRefine((v, ctx) => {
+    if (v.questions) {
+      if (new Set(v.questions.map((q) => q.id)).size !== v.questions.length)
+        ctx.addIssue({ code: "custom", message: "Use unique question IDs" });
+      if (v.mode === "identify" && !v.questions.some((q) => q.enabled))
+        ctx.addIssue({
+          code: "custom",
+          message: "Enable at least one question",
+        });
+      for (const q of v.questions) {
+        if (
+          q.options.length < 2 ||
+          new Set(q.options.map((o) => o.id)).size !== q.options.length
+        )
+          ctx.addIssue({
+            code: "custom",
+            message: `Choose at least two distinct options for ${q.label}`,
+          });
+        if (q.sampleIds?.some((id) => !v.samples.some((s) => s.id === id)))
+          ctx.addIssue({ code: "custom", message: "Select available samples" });
+        if (
+          q.enabled &&
+          q.kind === "custom" &&
+          v.samples.some(
+            (s) =>
+              (!q.sampleIds || q.sampleIds.includes(s.id)) &&
+              !q.options.some(
+                (o) =>
+                  o.id ===
+                  v.coffees.find((c) => c.id === s.coffeeId)?.answers?.[q.id],
+              ),
+          )
+        )
+          ctx.addIssue({
+            code: "custom",
+            message: `Choose a correct answer for ${q.label} on each applicable coffee`,
+          });
+      }
+    }
     if (
       new Set(v.coffees.map((c) => c.id)).size !== v.coffees.length ||
       new Set(v.samples.map((s) => s.id)).size !== v.samples.length ||
@@ -80,6 +152,7 @@ export const tastingConfigSchema = z
           "Use unique sample labels and separate sample IDs, linked to available coffees",
       });
     if (
+      !v.questions &&
       v.mode === "identify" &&
       !v.fields.process &&
       !v.fields.fermentation &&
@@ -96,6 +169,7 @@ export type Coffee = z.infer<typeof coffeeSchema>;
 export type TastingSample = TastingConfig["samples"][number];
 export type TastingAnswer = {
   sampleId: string;
+  responses?: Record<string, string>;
   coffeeId?: string;
   process?: string;
   fermentation?: string;
@@ -129,10 +203,12 @@ export type PublicTastingCoffee = Pick<
   | "fermentation"
   | "varietal"
   | "notes"
+  | "color"
+  | "originCode"
 >;
 export type PublicTastingConfig = Omit<TastingConfig, "coffees" | "samples"> & {
   coffees: PublicTastingCoffee[];
-  samples: { id: string; label: string }[];
+  samples: { id: string; label: string; altitudeThreshold?: number }[];
 };
 export type TastingState = {
   id: string;
@@ -173,6 +249,32 @@ export type TastingState = {
   }[];
   displayToken?: string;
   owner?: boolean;
+  ratedAt?: string | null;
+  myRatings?: Record<string, number>;
+  summary?: TastingResults;
+  shareToken?: string;
+  shareNames?: boolean;
+  presentationSection?: string;
+};
+export type TastingResults = {
+  ratings?: boolean;
+  submitted: number;
+  samples: {
+    id: string;
+    label: string;
+    coffee: PublicTastingCoffee;
+    correct: number;
+    total: number;
+    attributes: {
+      label: string;
+      correct: number;
+      total: number;
+      answer?: string;
+    }[];
+    positive: number;
+    negative: number;
+    net: number;
+  }[];
 };
 export function coffeeLabel(index: number, style: "letters" | "numbers") {
   return style === "numbers"
@@ -184,6 +286,9 @@ export function coffeeLabel(index: number, style: "letters" | "numbers") {
 export function newCoffee(index = 0): Coffee {
   return {
     id: crypto.randomUUID(),
+    color: coffeeColors[index % coffeeColors.length],
+    originCode: "",
+    decaf: false,
     name: `Coffee ${index + 1}`,
     roaster: "",
     origin: "",
@@ -226,7 +331,13 @@ export function publicTastingConfig(
 ): PublicTastingConfig {
   return {
     ...config,
-    samples: config.samples.map(({ id, label }) => ({ id, label })),
+    samples: config.samples.map(({ id, label, coffeeId }) => ({
+      id,
+      label,
+      altitudeThreshold:
+        config.coffees.find((c) => c.id === coffeeId)?.altitudeThreshold ??
+        config.fields.altitudeThreshold,
+    })),
     coffees:
       config.mode === "match"
         ? [...config.coffees]
@@ -246,6 +357,8 @@ export function publicTastingConfig(
                 fermentation,
                 varietal,
                 notes,
+                color,
+                originCode,
               }) => ({
                 id,
                 name,
@@ -255,6 +368,8 @@ export function publicTastingConfig(
                 fermentation,
                 varietal,
                 notes,
+                color,
+                originCode,
               }),
             )
         : [],
@@ -272,7 +387,12 @@ export const coffeeColors = [
   "#e4e9c9",
   "#f3dcdc",
 ];
-export function coffeeColor(id: string, coffees: { id: string }[]) {
+export function coffeeColor(
+  id: string,
+  coffees: { id: string; color?: string }[],
+) {
+  const saved = coffees.find((c) => c.id === id)?.color;
+  if (saved) return saved;
   const index = Math.max(
     0,
     coffees.findIndex((coffee) => coffee.id === id),
@@ -290,22 +410,17 @@ export function tastingScore(
     if (!a) return total;
     if (config.mode === "match")
       return total + (a.coffeeId === c.id ? config.points.match : 0);
-    const f = config.fields,
-      p = config.points;
     return (
       total +
-      (f.process && a.process === c.process ? p.process : 0) +
-      (f.fermentation && a.fermentation === c.fermentation
-        ? p.fermentation
-        : 0) +
-      (f.origin !== "none" &&
-      a.origin === (f.origin === "country" ? c.country : c.continent)
-        ? p.origin
-        : 0) +
-      (f.altitude &&
-      a.altitude === (c.altitude >= f.altitudeThreshold ? "higher" : "lower")
-        ? p.altitude
-        : 0)
+      sampleQuestions(config, s.id).reduce(
+        (n, q) =>
+          n +
+          (questionAnswer(q, a) ===
+          correctAnswer(q, c, config.fields.altitudeThreshold)
+            ? q.points
+            : 0),
+        0,
+      )
     );
   }, 0);
 }
@@ -319,10 +434,9 @@ export function submissionWarnings(
     if (config.mode === "match") {
       if (!a?.coffeeId) missing++;
     } else {
-      if (config.fields.process && !a?.process) missing++;
-      if (config.fields.fermentation && !a?.fermentation) missing++;
-      if (config.fields.origin !== "none" && !a?.origin) missing++;
-      if (config.fields.altitude && !a?.altitude) missing++;
+      missing += sampleQuestions(config, s.id).filter(
+        (q) => !questionAnswer(q, a),
+      ).length;
     }
   }
   const counts = new Map<string, number>();
