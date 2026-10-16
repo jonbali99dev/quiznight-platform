@@ -4379,3 +4379,10 @@ input:disabled {
     sans-serif;
   opacity: 0.8;
 }
+
+.tasting-standings-frame {
+  aspect-ratio: auto;
+  min-height: 320px;
+  height: calc(100dvh - 260px);
+  padding: 12px 0;
+}

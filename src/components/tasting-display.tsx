@@ -72,24 +72,26 @@ function Results({ id, token }: { id: string; token: string }) {
             ["coffees", "favourites", "standings"].includes(section) ? (
             <>
               {section === "standings" ? (
-                <Standings
-                  standings={state.standings}
-                  revealed
-                  palette={[
-                    "#66589e",
-                    "#da947c",
-                    "#72a39b",
-                    "#9673ca",
-                    "#d59c41",
-                  ]}
-                  role="display"
-                  times={Object.fromEntries(
-                    state.standings.map((s) => [
-                      s.id,
-                      submissionDuration(s.elapsedMs),
-                    ]),
-                  )}
-                />
+                <div className="slide-frame tasting-standings-frame">
+                  <Standings
+                    standings={state.standings}
+                    revealed
+                    palette={[
+                      "#66589e",
+                      "#da947c",
+                      "#72a39b",
+                      "#9673ca",
+                      "#d59c41",
+                    ]}
+                    role="display"
+                    times={Object.fromEntries(
+                      state.standings.map((s) => [
+                        s.id,
+                        submissionDuration(s.elapsedMs),
+                      ]),
+                    )}
+                  />
+                </div>
               ) : (
                 state.summary && (
                   <TastingResultsView

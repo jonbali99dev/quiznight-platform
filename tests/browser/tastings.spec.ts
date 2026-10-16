@@ -672,6 +672,10 @@ test("generated presentation respects section settings and shows timed standings
   await expect(
     page.getByRole("listitem", { name: /Sam.*submitted in 2:05/ }),
   ).toBeVisible();
+  await expect(page.locator(".score-value")).toHaveText("8");
+  const bar = await page.locator(".score-bar-fill").boundingBox();
+  expect(bar!.width).toBeGreaterThan(200);
+  expect(bar!.height).toBeGreaterThan(20);
   await page.screenshot({
     path: "test-results/tasting-presentation-standings.png",
     fullPage: true,
