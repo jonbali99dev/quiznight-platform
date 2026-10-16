@@ -1,0 +1,432 @@
+import { expect, test, type Page } from "@playwright/test";
+import {
+  newTastingConfig,
+  publicTastingConfig,
+  type TastingState,
+  type TastingAnswer,
+} from "../../src/lib/tasting";
+const host = {
+  id: "00000000-0000-4000-8000-000000007001",
+  email: "host@example.test",
+  role: "authenticated",
+  aud: "authenticated",
+  is_anonymous: false,
+};
+const player = {
+  ...host,
+  id: "00000000-0000-4000-8000-000000007002",
+  email: "",
+  is_anonymous: true,
+};
+function auth(user: typeof host) {
+  return {
+    access_token: "browser-test-token",
+    refresh_token: "browser-refresh",
+    expires_at: 4102444800,
+    expires_in: 3600,
+    token_type: "bearer",
+    user,
+  };
+}
+function state(mode: "match" | "identify" = "match"): TastingState {
+  const c = newTastingConfig(mode);
+  c.coffees.forEach((coffee, i) => {
+    coffee.name = ["Sidama", "Huila", "Cauca"][i];
+    coffee.roaster = ["Southside", "Northside", "Westside"][i];
+    coffee.origin = "Coffee origin";
+  });
+  const now = Date.now();
+  return {
+    id: "00000000-0000-4000-8000-000000007100",
+    title: "Sunday cupping",
+    code: "T12345",
+    mode,
+    status: "open",
+    revision: 1,
+    serverTime: new Date(now).toISOString(),
+    openedAt: new Date(now).toISOString(),
+    deadline: new Date(now + 1800000).toISOString(),
+    config: publicTastingConfig(c),
+    entryCount: 1,
+    submittedCount: 0,
+    standings: [],
+    entry: {
+      id: player.id,
+      name: "Sam",
+      email: "sam@example.test",
+      answers: [],
+      submittedAt: null,
+    },
+    hostConfig: c,
+  };
+}
+async function identity(page: Page, role: "host" | "player", joined = true) {
+  await page.addInitScript(
+    ({ s, key, joined }) => {
+      localStorage.setItem(key, JSON.stringify(s));
+      if (joined) localStorage.setItem("tasting-joined:T12345", "yes");
+    },
+    {
+      s: auth(role === "host" ? host : player),
+      key: `slurpsup-${role}`,
+      joined,
+    },
+  );
+  await page.route("**/auth/v1/user", (r) =>
+    r.fulfill({ json: role === "host" ? host : player }),
+  );
+}
+test("mobile matching keeps private notes, warns on repeats, and sends one scoring-only submission", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await identity(page, "player");
+  let current = state();
+  const payloads: Record<string, unknown>[] = [];
+  await page.route("**/rest/v1/rpc/quiz_api", async (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "tasting_info") return r.fulfill({ json: current });
+    if (action === "tasting_submit") {
+      payloads.push(payload);
+      current = {
+        ...current,
+        submittedCount: 1,
+        entry: {
+          ...current.entry!,
+          submittedAt: new Date().toISOString(),
+          answers: payload.answers,
+        },
+      };
+      return r.fulfill({ json: { accepted: true } });
+    }
+    return r.fulfill({
+      json:
+        action === "tasting_pulse"
+          ? {
+              ...current,
+              config: undefined,
+              submitted: Boolean(current.entry?.submittedAt),
+            }
+          : current,
+    });
+  });
+  await page.goto("/join?code=T12345");
+  await expect(
+    page.getByRole("heading", { name: "Sunday cupping" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Coffee reference", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page
+    .getByRole("textbox", { name: "Temporary guesses for Sidama" })
+    .fill("A/B");
+  await expect(page.locator(".coffee-bank>div")).toHaveCSS(
+    "grid-template-columns",
+    /\d/,
+  );
+  await page.screenshot({
+    path: "test-results/tasting-coffee-bank.png",
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  for (const sample of ["A", "B"]) {
+    await page
+      .getByRole("button", { name: `Coffee for sample ${sample}`, exact: true })
+      .click();
+    await page.getByRole("button", { name: /Southside · Sidama/ }).click();
+  }
+  await page
+    .getByRole("textbox", { name: "Personal notes for sample A" })
+    .fill("Private berry notes");
+  await page.reload();
+  await expect(
+    page.getByRole("textbox", { name: "Personal notes for sample A" }),
+  ).toHaveValue("Private berry notes");
+  await page
+    .getByRole("button", { name: "Coffee reference", exact: true })
+    .click();
+  await expect(
+    page.getByRole("textbox", { name: "Temporary guesses for Sidama" }),
+  ).toHaveValue("A/B");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Review & submit" }).click();
+  await expect(page.getByText(/selected more than once: Sidama/)).toBeVisible();
+  await expect(page.getByText(/1 unanswered guess/)).toBeVisible();
+  await page.getByRole("button", { name: "Submit final answers" }).click();
+  await expect(
+    page.getByText("Submission received", { exact: true }),
+  ).toBeVisible();
+  expect(payloads).toHaveLength(1);
+  expect(JSON.stringify(payloads)).not.toMatch(
+    /notes|scratch|Private berry|A\/B/,
+  );
+  expect((payloads[0].answers as TastingAnswer[])[0].coffeeId).toBe(
+    (payloads[0].answers as TastingAnswer[])[1].coffeeId,
+  );
+  await expect(
+    page.getByRole("button", { name: "Coffee for sample A", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("textbox", { name: "Personal notes for sample A" }),
+  ).toBeEditable();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "test-results/tasting-matching-phone.png",
+    fullPage: true,
+  });
+});
+test("identification registration uses name and email without verification, then independent guesses", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await identity(page, "player", false);
+  let current = state("identify");
+  current.config.fields = {
+    ...current.config.fields,
+    origin: "continent",
+    altitude: true,
+  };
+  let registration: Record<string, unknown> | null = null;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "tasting_join") registration = payload;
+    return r.fulfill({
+      json:
+        action === "tasting_join"
+          ? { id: current.id, entry: player.id }
+          : current,
+    });
+  });
+  await page.goto("/join?code=T12345");
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Alex");
+  await page
+    .getByRole("textbox", { name: "Email", exact: true })
+    .fill("alex@example.test");
+  await page.getByRole("button", { name: "Join tasting" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Sample A", exact: true }),
+  ).toBeVisible();
+  expect(registration).toEqual({
+    code: "T12345",
+    name: "Alex",
+    email: "alex@example.test",
+  });
+  const sample = page.locator(".tasting-sample").first();
+  await sample.getByRole("radio", { name: "Honey", exact: true }).check();
+  await sample
+    .getByRole("radio", { name: "Extended / advanced", exact: true })
+    .check();
+  await sample.getByLabel("Origin continent").selectOption("Africa");
+  await sample.getByRole("radio", { name: /At least/ }).check();
+  await expect(
+    sample.getByRole("radio", { name: "Honey", exact: true }),
+  ).toBeChecked();
+  await expect(
+    page.getByRole("button", { name: "Coffee reference" }),
+  ).toHaveCount(0);
+  await page.screenshot({
+    path: "test-results/tasting-identify-phone.png",
+    fullPage: true,
+  });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+test("tasting builder saves a clear matching setup and previews the real phone form", async ({
+  page,
+}) => {
+  await identity(page, "host", false);
+  let saved: Record<string, unknown> | null = null;
+  const current = state();
+  current.owner = true;
+  current.displayToken = crypto.randomUUID();
+  current.hostEntries = [];
+  current.status = "draft";
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "tasting_save") {
+      saved = payload.event;
+      return r.fulfill({
+        json: { ...payload.event, id: current.id, revision: 1 },
+      });
+    }
+    return r.fulfill({ json: current });
+  });
+  await page.goto("/tastings/new");
+  await page
+    .getByLabel("Event name", { exact: true })
+    .fill("Sunday blind table");
+  await page.getByRole("button", { name: /Match the coffees/ }).click();
+  await page.getByLabel("Duration (minutes)").fill("45");
+  await page.getByRole("button", { name: "Preview phone" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Participant preview" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Coffee for sample A", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Coffee reference", exact: true })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Coffee reference" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("dialog", { name: "Participant preview" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.screenshot({
+    path: "test-results/tasting-builder.png",
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "Save tasting" }).click();
+  await expect(page).toHaveURL(/\/tastings\/00000000/);
+  expect(saved).toMatchObject({
+    title: "Sunday blind table",
+    config: { mode: "match", durationMinutes: 45 },
+  });
+});
+test("deadline disables final submission while leaving private notes editable", async ({
+  page,
+}) => {
+  await identity(page, "player");
+  const current = state();
+  current.deadline = new Date(Date.now() + 2200).toISOString();
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({
+      json: {
+        ...current,
+        status: Date.now() >= Date.parse(current.deadline!) ? "closed" : "open",
+        serverTime: new Date().toISOString(),
+      },
+    }),
+  );
+  await page.goto("/join?code=T12345");
+  await expect(
+    page.getByRole("button", { name: "Review & submit" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Submissions are closed. Your private notes are still here.",
+    ),
+  ).toBeVisible({ timeout: 7000 });
+  await expect(
+    page.getByRole("button", { name: "Review & submit" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Personal notes for sample A" }),
+  ).toBeEditable();
+});
+test("phone host can open, close and publish a tasting without a projector", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await identity(page, "host", false);
+  let current = state();
+  current.owner = true;
+  current.status = "draft";
+  current.displayToken = crypto.randomUUID();
+  current.hostEntries = [
+    {
+      id: player.id,
+      name: "Sam",
+      email: "sam@example.test",
+      submittedAt: null,
+      score: null,
+    },
+  ];
+  const commands: string[] = [];
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "tasting_action") {
+      commands.push(payload.command);
+      if (payload.command === "recover_entry")
+        return r.fulfill({ json: { token: crypto.randomUUID() } });
+      current = {
+        ...current,
+        status:
+          payload.command === "start"
+            ? "open"
+            : payload.command === "close"
+              ? "closed"
+              : "revealed",
+        revision: current.revision + 1,
+      };
+      return r.fulfill({ json: { ok: true } });
+    }
+    return r.fulfill({ json: current });
+  });
+  await page.goto(`/tastings/${current.id}`);
+  await page.getByRole("button", { name: "Start 30-minute window" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Tasting open", exact: true }),
+  ).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page
+    .getByRole("button", { name: "Close submissions", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Publish results", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Results published" }),
+  ).toBeVisible();
+  expect(commands).toEqual(["start", "close", "reveal"]);
+  await page.getByRole("button", { name: "Recover device" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Recovery link" }),
+  ).toHaveValue(/recover=/);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: "test-results/tasting-host-phone.png",
+    fullPage: true,
+  });
+});
+
+test("a lost submission acknowledgement recovers the saved entry without resubmitting", async ({
+  page,
+}) => {
+  await identity(page, "player");
+  let current = state();
+  let submissions = 0;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "tasting_submit") {
+      submissions++;
+      current = {
+        ...current,
+        entry: {
+          ...current.entry!,
+          submittedAt: new Date().toISOString(),
+          answers: payload.answers,
+        },
+      };
+      return r.fulfill({
+        status: 503,
+        json: { message: "Confirmation interrupted" },
+      });
+    }
+    return r.fulfill({ json: current });
+  });
+  await page.goto("/join?code=T12345");
+  await page.getByRole("button", { name: "Review & submit" }).click();
+  await page.getByRole("button", { name: "Submit final answers" }).click();
+  await expect(
+    page.getByText("Submission received", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(submissions).toBe(1);
+});

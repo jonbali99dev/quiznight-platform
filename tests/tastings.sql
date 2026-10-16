@@ -1,0 +1,57 @@
+begin;
+insert into auth.users(id,email,email_confirmed_at,is_anonymous) values ('00000000-0000-4000-8000-000000007001','cupping-host@example.invalid',now(),false),('00000000-0000-4000-8000-000000007009','other-cupping-host@example.invalid',now(),false);
+insert into quiz_private.host_emails values ('cupping-host@example.invalid'),('other-cupping-host@example.invalid');
+insert into auth.users(id,is_anonymous) select ('00000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,true from generate_series(7002,7006) i;
+set local role authenticated;
+do $$
+declare host_id text='00000000-0000-4000-8000-000000007001'; eid text='00000000-0000-4000-8000-000000007100'; cid text='00000000-0000-4000-8000-000000007200'; sid text='00000000-0000-4000-8000-000000007300'; player text; cfg jsonb; coffee jsonb; saved jsonb; state jsonb; result jsonb; answers jsonb; code text; token text; recovery text; entry_id text; original_time text; failed boolean; i integer;
+begin
+ coffee=jsonb_build_object('id',cid,'name','Secret harvest','roaster','Roaster','origin','Sidama','country','231','continent','Africa','process','honey','fermentation','advanced','altitude',1800,'varietal','Heirloom','notes','Berries');
+ cfg=jsonb_build_object('mode','identify','durationMinutes',30,'labelStyle','letters','instructions','Taste in order','fields',jsonb_build_object('process',true,'fermentation',true,'origin','continent','altitude',true,'altitudeThreshold',1700),'points',jsonb_build_object('process',2,'fermentation',3,'origin',4,'altitude',5,'match',10),'coffees',jsonb_build_array(coffee),'samples',jsonb_build_array(jsonb_build_object('id',sid,'label','A','coffeeId',cid)));
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',host_id)::text,true);
+ saved=public.quiz_api('tasting_save',jsonb_build_object('event',jsonb_build_object('id',eid,'title','Blind cupping','config',cfg,'revision',0)));code=saved->>'code';assert code ~ '^T[0-9A-F]{5}$','Join code collides with quizzes';
+ failed=false;begin perform public.quiz_api('tasting_save',jsonb_build_object('event',jsonb_build_object('id',eid,'title','Stale','config',cfg,'revision',0)));exception when raise_exception then failed=true;end;assert failed,'Stale setup overwrote event';
+ state=public.quiz_api('tasting_state',jsonb_build_object('id',eid));token=state->>'displayToken';assert state->>'owner'='true' and state->'hostConfig'=cfg,'Owner setup missing';assert public.quiz_api('library','{}')->'tastings'->0->>'id'=eid,'Library missing tasting';
+ perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000007009"}',true);
+ failed=false;begin perform public.quiz_api('tasting_action',jsonb_build_object('id',eid,'command','start'));exception when insufficient_privilege then failed=true;end;assert failed,'Another host started tasting';
+ failed=false;begin perform public.quiz_api('tasting_state',jsonb_build_object('id',eid));exception when insufficient_privilege then failed=true;end;assert failed,'Another host read private state';
+ for i in 7002..7004 loop
+  player='00000000-0000-4000-8000-'||lpad(i::text,12,'0');perform set_config('request.jwt.claims',jsonb_build_object('sub',player)::text,true);
+  failed=false;begin perform public.quiz_api('tasting_join',jsonb_build_object('code',code,'name','Player','email','bad'));exception when raise_exception then failed=true;end;assert failed,'Invalid email allowed';
+  saved=public.quiz_api('tasting_join',jsonb_build_object('code',code,'name','Player '||i,'email',i||'@example.invalid'));if i=7002 then entry_id=saved->>'entry';end if;
+  state=public.quiz_api('tasting_state',jsonb_build_object('code',code));assert state->'config'->'coffees'='[]'::jsonb and not(state->'config'->'samples'->0 ? 'coffeeId') and not(state ? 'hostConfig') and not(state ? 'hostEntries') and not(state ? 'displayToken'),'Answer key or host data leaked';assert state->'standings'='[]'::jsonb and not(state->'entry' ? 'score'),'Premature scores';assert state->'entry'->>'email'=i||'@example.invalid','Own registration not available';
+  failed=false;begin perform public.quiz_api('tasting_submit',jsonb_build_object('id',eid,'answers','[]'::jsonb));exception when raise_exception then failed=true;end;assert failed,'Submitted before start';
+ end loop;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',host_id)::text,true);perform public.quiz_api('tasting_action',jsonb_build_object('id',eid,'command','start'));
+ failed=false;begin perform public.quiz_api('tasting_save',jsonb_build_object('event',jsonb_build_object('id',eid,'title','Change live','config',cfg,'revision',2)));exception when raise_exception then failed=true;end;assert failed,'Started setup editable';
+ failed=false;begin perform public.quiz_api('tasting_action',jsonb_build_object('id',eid,'command','reveal'));exception when raise_exception then failed=true;end;assert failed,'Revealed during open window';
+ answers=jsonb_build_array(jsonb_build_object('sampleId',sid,'process','honey','fermentation','advanced','origin','Africa','altitude','higher'));
+ perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000007002"}',true);
+ failed=false;begin perform public.quiz_api('tasting_submit',jsonb_build_object('id',eid,'answers',jsonb_build_array(answers->0||'{"notes":"private"}'::jsonb)));exception when raise_exception then failed=true;end;assert failed,'Server stored private notes';
+ result=public.quiz_api('tasting_submit',jsonb_build_object('id',eid,'answers',answers));original_time=result->>'submittedAt';
+ result=public.quiz_api('tasting_submit',jsonb_build_object('id',eid,'answers','[]'::jsonb));assert result->>'duplicate'='true' and result->>'submittedAt'=original_time,'Retry changed submission';
+ state=public.quiz_api('tasting_state',jsonb_build_object('id',eid));assert not(state->'entry' ? 'score') and not(state ? 'reveal'),'Answer reveal leaked';assert state->>'submittedCount'='1','Submitted count missing';
+ perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000007003"}',true);perform public.quiz_api('tasting_submit',jsonb_build_object('id',eid,'answers',answers));
+ perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000007004"}',true);perform public.quiz_api('tasting_submit',jsonb_build_object('id',eid,'answers','[]'::jsonb));
+ state=public.quiz_api('tasting_pulse',jsonb_build_object('id',eid));assert state->>'status'='open' and state->>'submittedCount'='3','Tasting ended early when everyone submitted';assert not(state ? 'config'),'Pulse is not compact';
+ perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000007005"}',true);state=public.quiz_api('tasting_state',jsonb_build_object('id',eid,'token',token));assert not(state ? 'entry') and not(state ? 'hostEntries') and state->'standings'='[]'::jsonb,'Display exposed private entries';
+ failed=false;begin perform public.quiz_api('tasting_state',jsonb_build_object('id',eid,'token','wrong'));exception when insufficient_privilege then failed=true;end;assert failed,'Invalid display token worked';
+ saved=public.quiz_api('tasting_join',jsonb_build_object('code',code,'name','Late arrival','email','late@example.invalid'));
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',host_id)::text,true);state=public.quiz_api('tasting_state',jsonb_build_object('id',eid));assert state->'standings'->0->>'score'='14' and state->'standings'->0->>'id'=entry_id,'Fixed points or submission ordering wrong';
+ result=public.quiz_api('tasting_action',jsonb_build_object('id',eid,'command','recover_entry','entryId',entry_id));recovery=result->>'token';
+ perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000007006"}',true);perform public.quiz_api('tasting_recover',jsonb_build_object('id',eid,'token',recovery));state=public.quiz_api('tasting_state',jsonb_build_object('id',eid));assert state->'entry'->>'id'=entry_id and state->'entry'->>'submittedAt'=original_time,'Recovery lost saved answers';
+ failed=false;begin perform public.quiz_api('tasting_recover',jsonb_build_object('id',eid,'token',recovery));exception when raise_exception then failed=true;end;assert failed,'Recovery token reusable';
+ perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000007002"}',true);failed=false;begin perform public.quiz_api('tasting_state',jsonb_build_object('id',eid));exception when insufficient_privilege then failed=true;end;assert failed,'Old device retained entry access';
+ execute 'reset role';update quiz_private.tasting_events set deadline=clock_timestamp()-interval '1 second' where id=eid::uuid;execute 'set local role authenticated';
+ perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000007005"}',true);state=public.quiz_api('tasting_state',jsonb_build_object('id',eid));assert state->>'status'='closed','Deadline did not close form';failed=false;begin perform public.quiz_api('tasting_submit',jsonb_build_object('id',eid,'answers',answers));exception when raise_exception then failed=true;end;assert failed,'Late answer accepted';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',host_id)::text,true);perform public.quiz_api('tasting_action',jsonb_build_object('id',eid,'command','reveal'));result=public.quiz_api('tasting_export',jsonb_build_object('id',eid));assert result->'entries'->0 ? 'email','Host export missing contact';
+ saved=public.quiz_api('tasting_duplicate',jsonb_build_object('id',eid));eid=saved->>'id';cfg=jsonb_set(cfg,'{mode}','"match"');cfg=jsonb_set(cfg,'{samples}',cfg->'samples'||jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'label','B','coffeeId',cid)));perform public.quiz_api('tasting_save',jsonb_build_object('event',jsonb_build_object('id',eid,'title','Matching','config',cfg,'revision',1)));perform public.quiz_api('tasting_action',jsonb_build_object('id',eid,'command','start'));
+ perform set_config('request.jwt.claims','{"sub":"00000000-0000-4000-8000-000000007006"}',true);
+ -- Read the previous event only after publication; emails never enter public standings.
+ state=public.quiz_api('tasting_state',jsonb_build_object('code',code));assert state->'reveal'->0->'coffee'->>'name'='Secret harvest' and jsonb_array_length(state->'standings')=3 and not(state->'standings'->0 ? 'email'),'Published results wrong';
+ perform public.quiz_api('tasting_join',jsonb_build_object('id',eid,'name','Matcher','email','match@example.invalid'));state=public.quiz_api('tasting_state',jsonb_build_object('id',eid));assert state->'config'->'coffees'->0->>'id'=cid and not(state->'config'->'samples'->0 ? 'coffeeId') and not(state->'config'->'coffees'->0 ? 'country'),'Matching bank leaked key';
+ select jsonb_agg(jsonb_build_object('sampleId',v->>'id','coffeeId',cid)) into answers from jsonb_array_elements(cfg->'samples') v;perform public.quiz_api('tasting_submit',jsonb_build_object('id',eid,'answers',answers));
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',host_id)::text,true);state=public.quiz_api('tasting_state',jsonb_build_object('id',eid));assert state->'standings'->0->>'score'='20','Repeated coffee choices were rejected or scored wrongly';
+ raise notice 'Cupping checks passed: setup, owner isolation, private answers, compact polling, atomic submission, fixed scoring, tie-breaks, recovery, deadlines, matching repeats and published results.';
+end;$$;
+rollback;

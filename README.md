@@ -138,3 +138,31 @@ See `docs/development-plan.md` for the research and original requirements.
 Agents working in this repository follow `AGENTS.md` and the repository skill at
 `.agents/skills/quiznight-maintenance/SKILL.md`. These cover focused change batches,
 early verification, isolated database validation, release checks and recovery.
+
+### Phone-first cuppings
+
+Open **Studio → Tastings → Create a tasting**. Choose **Identify processing** for
+blind process/fermentation guesses (with optional origin and altitude), or **Match
+the coffees** for a coffee-list matching form. Add coffee details, check the private
+sample-label answer key, and use **Preview phone** before saving. Started setups are
+frozen; **Duplicate** creates a reusable draft for your next event.
+
+Share the join link or QR, then start the shared window (30 minutes by default).
+Participants enter a name and unverified email, keep editing locally, and make one
+final submission. Repeated coffee choices are allowed with a warning. Fixed points
+are ranked first; earliest server-recorded final submission breaks ties. The deadline
+closes submissions even if the organiser’s phone is asleep. Publish results when ready;
+use the optional **Results display** for a projector, or announce from the dashboard.
+
+Personal notes and scratch guesses stay in that browser. They survive a refresh but
+are not synced, exported, or recovered on another device. A host-issued recovery link
+transfers registration and submitted answers, expires after 10 minutes, and revokes the
+previous device’s entry access. Email alone cannot recover an entry. Participant emails
+are available only to their owner and organiser; public standings contain names and scores.
+
+Tastings use an additive migration, two private RLS tables and the existing authorised
+RPC. Draft edits stay on-device; one final save is scored atomically. Compact status
+checks run every 15 seconds during a participant’s tasting, 5 seconds on the organiser
+and display, and slow down in the background and after publication. No per-answer
+broadcasts or background scheduler are needed. Run `npm run test:database:local` to
+exercise the cupping contracts alongside the existing quiz and special-round checks.

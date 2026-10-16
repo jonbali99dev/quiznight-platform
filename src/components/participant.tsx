@@ -22,6 +22,7 @@ import type { PublicSlide, SessionState } from "@/lib/model";
 import { AvatarPicker, TeamAvatar } from "./team-avatar";
 import { ResultsMarker, ResponseCounter } from "./live-progress";
 import { SpecialParticipant } from "./special-rounds";
+import { TastingParticipant } from "./tasting-participant";
 function Answer({
   slide,
   state,
@@ -453,6 +454,8 @@ export function Participant() {
       setBusy(false);
     }
   }
+  if (/^T[0-9A-F]{5}$/.test(code))
+    return <TastingParticipant key={code} code={code} />;
   if (id)
     return (
       <Playing
