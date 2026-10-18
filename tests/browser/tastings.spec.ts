@@ -125,6 +125,23 @@ test("mobile matching keeps private notes, warns on repeats, and sends one scori
     "grid-template-columns",
     /\d/,
   );
+  await page.setViewportSize({ width: 390, height: 360 });
+  const reference = page.getByRole("dialog", { name: "Coffee reference" });
+  await reference.evaluate((element) => {
+    element.scrollTop = 120;
+  });
+  const previousPosition = await reference.evaluate(
+    (element) => element.scrollTop,
+  );
+  expect(previousPosition).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Coffee reference", exact: true })
+    .click();
+  await expect(reference).toBeVisible();
+  expect(await reference.evaluate((element) => element.scrollTop)).toBe(
+    previousPosition,
+  );
   await page.screenshot({
     path: "test-results/tasting-coffee-bank.png",
     fullPage: true,

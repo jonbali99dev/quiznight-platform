@@ -288,6 +288,7 @@ function TastingAnswers({
     [localSubmitted, setLocalSubmitted] = useState(false),
     [storageError, setStorageError] = useState(false);
   const sending = useRef(false),
+    bankScrollPosition = useRef(0),
     key = `${storagePrefix}:${state.id}:${state.entry?.id || "preview"}`,
     config = state.config;
   useEffect(() => {
@@ -608,6 +609,7 @@ function TastingAnswers({
         <Modal
           title="Coffee reference"
           focusInput={false}
+          scrollPosition={bankScrollPosition}
           onClose={() => setBank(false)}
         >
           <div className="coffee-bank">
