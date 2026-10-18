@@ -30,16 +30,24 @@ export function Modal({
   children,
   onClose,
   focusInput = true,
+  scrollPosition,
 }: {
   title: string;
   children: React.ReactNode;
   onClose: () => void;
   focusInput?: boolean;
+  scrollPosition?: { current: number };
 }) {
   const root = useRef<HTMLElement>(null),
     close = useRef(onClose);
-  close.current = onClose;
+  const handleClose = () => {
+    if (root.current && scrollPosition)
+      scrollPosition.current = root.current.scrollTop;
+    onClose();
+  };
+  close.current = handleClose;
   useEffect(() => {
+    const dialog = root.current;
     const previous = document.activeElement as HTMLElement | null;
     const focusable = () =>
       Array.from(
@@ -73,6 +81,7 @@ export function Modal({
       (focusInput ? root.current?.querySelector<HTMLElement>("input") : null) ??
       focusable()[0]
     )?.focus();
+    if (dialog && scrollPosition) dialog.scrollTop = scrollPosition.current;
     return () => {
       document.removeEventListener("keydown", listener);
       document.body.style.overflow = old;
@@ -80,7 +89,7 @@ export function Modal({
     };
   }, []);
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={handleClose}>
       <section
         ref={root}
         className="modal"
@@ -91,7 +100,11 @@ export function Modal({
       >
         <div className="section-heading">
           <h2>{title}</h2>
-          <button className="icon-button" onClick={onClose} aria-label="Close">
+          <button
+            className="icon-button"
+            onClick={handleClose}
+            aria-label="Close"
+          >
             <X />
           </button>
         </div>

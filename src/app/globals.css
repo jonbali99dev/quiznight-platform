@@ -3845,6 +3845,12 @@ input:disabled {
   padding: 24px;
   margin: 0;
 }
+.modal:has(.coffee-bank) .section-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+}
 .coffee-bank {
   display: grid;
   gap: 20px;
