@@ -251,7 +251,9 @@ test("tasting builder saves a clear matching setup and previews the real phone f
   current.status = "draft";
   await page.route("**/rest/v1/rpc/quiz_api", (r) => {
     const { action, payload } = r.request().postDataJSON();
-    if (action === "tasting_save") {
+    if (action === "library")
+      return r.fulfill({ json: { decks: [], sessions: [], tastings: [] } });
+    if (action === "tasting_setup_save") {
       saved = payload.event;
       return r.fulfill({
         json: { ...payload.event, id: current.id, revision: 1 },
@@ -288,7 +290,7 @@ test("tasting builder saves a clear matching setup and previews the real phone f
     fullPage: true,
   });
   await page.getByRole("button", { name: "Save tasting" }).click();
-  await expect(page).toHaveURL(/\/tastings\/00000000/);
+  await expect(page).toHaveURL("/");
   expect(saved).toMatchObject({
     title: "Sunday blind table",
     config: { mode: "match", durationMinutes: 45 },
@@ -437,6 +439,10 @@ test("reference drawer opens without keyboard focus and marks selected coffees",
   await page.setViewportSize({ width: 390, height: 844 });
   await identity(page, "player");
   const current = state();
+  current.config.coffees[0].roaster =
+    "A Very Long Roaster Name That Must Wrap On A Narrow Mobile Screen";
+  current.config.coffees[0].processingDescription =
+    "Anaerobic thermal shock washed";
   await page.route("**/rest/v1/rpc/quiz_api", (r) =>
     r.fulfill({ json: current }),
   );
@@ -461,6 +467,15 @@ test("reference drawer opens without keyboard focus and marks selected coffees",
   const bounds = await dialog.boundingBox();
   expect(bounds!.height).toBe(844);
   expect(bounds!.width).toBeLessThan(390);
+  await expect(dialog.getByText(/A red scratch box/)).toBeVisible();
+  await expect(
+    dialog.getByText("Anaerobic thermal shock washed", { exact: true }),
+  ).toBeVisible();
+  const header = dialog.locator(".coffee-reference-card header").first();
+  const titleBox = await header.locator("h3").boundingBox(),
+    scratchBox = await header.locator("input").boundingBox();
+  expect(Math.abs(titleBox!.y - scratchBox!.y)).toBeLessThan(3);
+  expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(scratchBox!.x);
   await page.screenshot({
     path: "test-results/reference-edge-drawer.png",
     fullPage: true,
@@ -473,29 +488,37 @@ test("reference drawer opens without keyboard focus and marks selected coffees",
     ),
   ).toBe(true);
 });
-test("ratings enforce two budgets locally and submit a single separate ballot", async ({
+test("ratings stay local, respect budgets, and submit atomically with final answers", async ({
   page,
 }) => {
   await identity(page, "player");
   let current = state();
   current.config.ratings = true;
-  let ballots = 0;
+  let submissions = 0,
+    separateBallots = 0;
   let payload: Record<string, number> = {};
   await page.route("**/rest/v1/rpc/quiz_api", (r) => {
     const req = r.request().postDataJSON();
-    if (req.action === "tasting_rate") {
-      ballots++;
+    if (req.action === "tasting_rate") separateBallots++;
+    if (req.action === "tasting_submit") {
+      submissions++;
       payload = req.payload.ratings;
       current = {
         ...current,
         ratedAt: new Date().toISOString(),
         myRatings: payload,
+        entry: {
+          ...current.entry!,
+          submittedAt: new Date().toISOString(),
+          answers: req.payload.answers,
+        },
       };
       return r.fulfill({ json: { accepted: true } });
     }
     return r.fulfill({ json: current });
   });
   await page.goto("/join?code=T12345");
+  await expect(page.locator("a.brand")).toHaveCount(0);
   for (let i = 0; i < 3; i++)
     await page
       .getByRole("button", { name: "Upvote sample A", exact: true })
@@ -503,6 +526,9 @@ test("ratings enforce two budgets locally and submit a single separate ballot", 
   await expect(
     page.getByRole("button", { name: "Upvote sample A", exact: true }),
   ).toBeDisabled();
+  await expect(page.locator(".rating-feedback")).toContainText(
+    "3 more positive points",
+  );
   for (let i = 0; i < 3; i++)
     await page
       .getByRole("button", { name: "Upvote sample B", exact: true })
@@ -514,21 +540,27 @@ test("ratings enforce two budgets locally and submit a single separate ballot", 
     await page
       .getByRole("button", { name: "Downvote sample C", exact: true })
       .click();
-  expect(ballots).toBe(0);
+  expect(submissions).toBe(0);
+  expect(separateBallots).toBe(0);
+  await expect(
+    page.getByRole("button", { name: "Submit coffee ratings", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.locator(".rating-budget")).toHaveCount(0);
   await page
-    .getByRole("button", { name: "Submit coffee ratings", exact: true })
+    .getByRole("button", { name: "Review & submit", exact: true })
     .click();
   await page
-    .getByRole("button", { name: "Confirm ratings", exact: true })
+    .getByRole("button", { name: "Submit final answers", exact: true })
     .click();
   await expect(
-    page.getByText("Ratings received.", { exact: true }),
-  ).toBeVisible();
-  expect(ballots).toBe(1);
+    page.getByRole("button", { name: "Review & submit", exact: true }),
+  ).toHaveCount(0);
+  expect(submissions).toBe(1);
+  expect(separateBallots).toBe(0);
   expect(Object.values(payload).sort()).toEqual([-3, 3, 3]);
   await expect(
-    page.getByRole("button", { name: "Review & submit" }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Downvote sample A", exact: true }),
+  ).toBeDisabled();
 });
 test("builder enables country and continent independently and saves per-coffee thresholds", async ({
   page,
@@ -540,7 +572,9 @@ test("builder enables country and continent independently and saves per-coffee t
   current.status = "draft";
   await page.route("**/rest/v1/rpc/quiz_api", (r) => {
     const { action, payload } = r.request().postDataJSON();
-    if (action === "tasting_save") {
+    if (action === "library")
+      return r.fulfill({ json: { decks: [], sessions: [], tastings: [] } });
+    if (action === "tasting_setup_save") {
       saved = payload.event;
       return r.fulfill({ json: { ...saved, id: current.id, revision: 1 } });
     }
@@ -555,7 +589,7 @@ test("builder enables country and continent independently and saves per-coffee t
     .first()
     .fill("1500");
   await page.getByRole("button", { name: "Save tasting", exact: true }).click();
-  await expect(page).toHaveURL(/\/tastings\/00000000/);
+  await expect(page).toHaveURL("/");
   expect(
     saved.config.questions
       .filter((q: any) => q.enabled)

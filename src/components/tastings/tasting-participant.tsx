@@ -2,13 +2,13 @@
 import { useEffect, useState } from "react";
 import { api, ensurePlayer } from "@/lib/supabase";
 import { useTasting } from "@/lib/use-tasting";
-import { Brand, Notice } from "./ui";
+import { Brand, Notice } from "../ui";
 import { TastingForm } from "./tasting-form";
 function RegisteredTasting({ code }: { code: string }) {
   const { state, error, refresh } = useTasting({ code }, "player");
   return (
     <main className="tasting-page">
-      <Brand />
+      <Brand linked={false} />
       {error && <Notice>{error}</Notice>}
       {state ? (
         <TastingForm
@@ -75,7 +75,7 @@ export function TastingParticipant({ code }: { code: string }) {
   if (joined && ready) return <RegisteredTasting code={code} />;
   return (
     <main className="tasting-page tasting-registration">
-      <Brand />
+      <Brand linked={false} />
       <section className="tasting-panel">
         <span className="eyebrow">TASTING · {code}</span>
         <h1>{info?.title || "Join a tasting"}</h1>

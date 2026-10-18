@@ -10,7 +10,6 @@ import {
 } from "@dnd-kit/core";
 import {
   SortableContext,
-  arrayMove,
   useSortable,
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
@@ -38,6 +37,13 @@ import {
   type SlideKind,
 } from "@/lib/model";
 import { client } from "@/lib/supabase";
+import {
+  dockedIds,
+  duplicateSlideGroup,
+  insertSlidesAfter,
+  moveSlideGroup,
+  moveSlideStep,
+} from "@/lib/slide-order";
 import { SlideView } from "./slide-view";
 import { PresentationPreview } from "./presentation-preview";
 import {
@@ -92,7 +98,7 @@ function Thumbnail({
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`thumbnail ${active ? "active" : ""} ${slide.roundId && slide.kind !== "round" ? "round-child" : ""}`}
+      className={`thumbnail ${active ? "active" : ""} ${slide.roundId && slide.kind !== "round" && !slide.undocked ? "round-child" : ""}`}
     >
       <button
         ref={setActivatorNodeRef}
@@ -158,10 +164,10 @@ export function Editor({
     localStorage.setItem("slurpsup-draft", JSON.stringify(next));
   }
   function move(direction: number) {
-    const to = index + direction;
-    if (to < 0 || to >= draft.slides.length) return;
-    change({ ...draft, slides: arrayMove(draft.slides, index, to) });
-    setIndex(to);
+    const selected = draft.slides[index].id;
+    const slides = moveSlideStep(draft.slides, index, direction);
+    change({ ...draft, slides });
+    setIndex(slides.findIndex((s) => s.id === selected));
   }
   function patch(fields: Partial<Slide>) {
     change({
@@ -172,8 +178,11 @@ export function Editor({
     });
   }
   function addRound(kind: "sensory" | "pour") {
-    change({ ...draft, slides: [...draft.slides, ...roundWorkflow(kind)] });
-    setIndex(draft.slides.length);
+    change({
+      ...draft,
+      slides: insertSlidesAfter(draft.slides, index, roundWorkflow(kind)),
+    });
+    setIndex(index + 1);
   }
   async function save() {
     if (!loggedIn) {
@@ -230,7 +239,7 @@ export function Editor({
     const from = draft.slides.findIndex((s) => s.id === e.active.id),
       to = draft.slides.findIndex((s) => s.id === e.over!.id);
     const selected = draft.slides[index].id;
-    const slides = arrayMove(draft.slides, from, to);
+    const slides = moveSlideGroup(draft.slides, from, to);
     change({ ...draft, slides });
     setIndex(slides.findIndex((s) => s.id === selected));
   }
@@ -361,6 +370,7 @@ export function Editor({
     };
   }, [draft, index]);
   const slide = draft.slides[index];
+  const selectedIds = dockedIds(draft.slides, index);
   return (
     <div className="editor">
       <header className="editor-header">
@@ -419,7 +429,7 @@ export function Editor({
                 <Thumbnail
                   slide={s}
                   index={i}
-                  active={i === index}
+                  active={selectedIds.has(s.id)}
                   key={s.id}
                   onSelect={() => setIndex(i)}
                 />
@@ -510,27 +520,39 @@ export function Editor({
                 className="icon-button"
                 aria-label="Duplicate slide"
                 onClick={() => {
-                  const slides = [...draft.slides];
-                  slides.splice(index + 1, 0, {
-                    ...slide,
-                    id: crypto.randomUUID(),
-                  });
+                  const slides = duplicateSlideGroup(draft.slides, index);
                   change({ ...draft, slides });
-                  setIndex(index + 1);
+                  setIndex(
+                    Math.max(
+                      ...draft.slides.map((s, i) =>
+                        selectedIds.has(s.id) ? i : -1,
+                      ),
+                    ) + 1,
+                  );
                 }}
               >
                 <Copy size={17} />
               </button>
               <button
                 className="icon-button"
-                disabled={draft.slides.length === 1}
+                disabled={selectedIds.size === draft.slides.length}
                 aria-label="Delete slide"
                 onClick={() => {
+                  if (
+                    selectedIds.size > 1 &&
+                    !confirm(
+                      `Delete this round and its ${selectedIds.size - 1} docked slides?`,
+                    )
+                  )
+                    return;
+                  const slides = draft.slides.filter(
+                    (s) => !selectedIds.has(s.id),
+                  );
                   change({
                     ...draft,
-                    slides: draft.slides.filter((_, i) => i !== index),
+                    slides,
                   });
-                  setIndex(Math.max(0, index - 1));
+                  setIndex(Math.min(slides.length - 1, Math.max(0, index - 1)));
                 }}
               >
                 <Trash2 size={17} />

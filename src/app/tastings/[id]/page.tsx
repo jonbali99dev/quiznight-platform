@@ -1,4 +1,4 @@
-import { TastingHost } from "@/components/tasting-host";
+import { TastingHost } from "@/components/tastings/tasting-host";
 export default async function Page({
   params,
 }: {

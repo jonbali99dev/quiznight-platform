@@ -629,6 +629,29 @@ create function quiz_private.tasting_public_config_v1(c jsonb) returns jsonb lan
  'samples',(select jsonb_agg(jsonb_build_object('id',s->>'id','label',s->>'label') order by n) from jsonb_array_elements(c->'samples') with ordinality a(s,n)),
  'coffees',case when c->>'mode'='match' then (select jsonb_agg(quiz_private.tasting_coffee(v) order by lower(v->>'roaster'),lower(v->>'name'),v->>'id') from jsonb_array_elements(c->'coffees') v) else '[]'::jsonb end);
 $$;
+-- Reusable tasting setups and hosted snapshots live beside decks/sessions in the
+-- same private schema. Existing IDs/codes/entries remain hosted-run identities.
+create table quiz_private.tasting_setups (
+ id uuid primary key default gen_random_uuid(),
+ owner_id uuid not null references auth.users(id),
+ title text not null,
+ config jsonb not null,
+ revision integer not null default 1,
+ archived boolean not null default false,
+ created_at timestamptz not null default now(),
+ updated_at timestamptz not null default now()
+);
+alter table quiz_private.tasting_setups enable row level security;
+revoke all on quiz_private.tasting_setups from public,anon,authenticated;
+create index tasting_setups_owner on quiz_private.tasting_setups(owner_id,updated_at desc);
+alter table quiz_private.tasting_events add column setup_id uuid references quiz_private.tasting_setups(id), add column archived boolean not null default false;
+create index tasting_events_setup on quiz_private.tasting_events(setup_id);
+alter table quiz_private.sessions add column archived boolean not null default false;
+insert into quiz_private.tasting_setups(id,owner_id,title,config,revision,created_at,updated_at)
+ select id,owner_id,title,config,revision,created_at,updated_at from quiz_private.tasting_events;
+update quiz_private.tasting_events set setup_id=id;
+
+
 create function quiz_private.tasting_api_v1(action text,payload jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
 declare uid uuid=auth.uid(); event quiz_private.tasting_events; entry quiz_private.tasting_entries; cfg jsonb; incoming jsonb=payload->'event';
  owner boolean; phase text; result jsonb; arrival timestamptz=clock_timestamp(); new_id uuid; new_code text; sample jsonb; coffee jsonb;
@@ -640,7 +663,7 @@ begin
   cfg=incoming->'config';perform quiz_private.validate_tasting(cfg);new_id=(incoming->>'id')::uuid;if new_id is null then raise exception 'Event ID is required';end if;
   select * into event from quiz_private.tasting_events where id=new_id for update;
   if found then
-   if event.owner_id<>uid then raise exception 'This tasting belongs to another organiser' using errcode='42501';end if;
+   if event.archived or event.owner_id<>uid then raise exception 'This tasting belongs to another organiser' using errcode='42501';end if;
    if event.status<>'draft' then raise exception 'Started tastings keep their original setup. Duplicate this event to make changes.';end if;
    if event.revision is distinct from (incoming->>'revision')::integer then raise exception 'This setup changed in another window. Reload it before saving.';end if;
    update quiz_private.tasting_events set title=trim(incoming->>'title'),config=cfg,revision=revision+1,updated_at=arrival where id=new_id returning * into event;
@@ -658,7 +681,7 @@ begin
  if action in ('tasting_action','tasting_duplicate','tasting_recover') then
   select * into event from quiz_private.tasting_events where id=(payload->>'id')::uuid or code=upper(trim(payload->>'code')) for update;
  else select * into event from quiz_private.tasting_events where id=(payload->>'id')::uuid or code=upper(trim(payload->>'code')) for share;end if;
- if not found then raise exception 'Tasting not found';end if;
+ if not found or event.archived then raise exception 'Tasting not found';end if;
  cfg=event.config;owner=event.owner_id=uid and quiz_private.is_host();phase=quiz_private.tasting_status(event);
  select * into entry from quiz_private.tasting_entries where event_id=event.id and user_id=uid;
  if action='tasting_info' then
@@ -743,6 +766,7 @@ $$;
 create or replace function quiz_private.validate_tasting(c jsonb) returns void language plpgsql set search_path='' as $$
 declare q jsonb;o jsonb;coffee jsonb;s jsonb;ids text[]='{}';options text[];
 begin
+ if exists(select 1 from jsonb_array_elements(c->'coffees') v where v ? 'processingDescription' and (jsonb_typeof(v->'processingDescription')<>'string' or length(v->>'processingDescription')>400)) then raise exception 'Use a processing description of up to 400 characters';end if;
  perform quiz_private.validate_tasting_v1(case when c ? 'questions' then jsonb_set(c,'{fields,process}','true') else c end);
  if c ? 'ratings' and jsonb_typeof(c->'ratings')<>'boolean' then raise exception 'Choose whether ratings are enabled';end if;
  if c ? 'questions' then
@@ -776,7 +800,7 @@ begin
  if c ? 'presentation' and (jsonb_typeof(c->'presentation')<>'object' or length(coalesce(c->'presentation'->>'intro',''))>2000 or exists(select 1 from jsonb_each(c->'presentation') x where x.key<>'intro' and (x.key not in ('showJoin','showProgress','showCoffees','showFavourites','showStandings') or jsonb_typeof(x.value)<>'boolean'))) then raise exception 'Choose valid presentation settings';end if;
 end;$$;
 create or replace function quiz_private.tasting_coffee(c jsonb) returns jsonb language sql immutable set search_path='' as $$
- select jsonb_build_object('id',c->>'id','name',c->>'name','roaster',c->>'roaster','origin',c->>'origin','process',c->>'process','fermentation',c->>'fermentation','varietal',c->>'varietal','notes',c->>'notes','color',c->>'color','originCode',c->>'originCode');
+ select jsonb_build_object('id',c->>'id','name',c->>'name','roaster',c->>'roaster','origin',c->>'origin','process',c->>'process','fermentation',c->>'fermentation','varietal',c->>'varietal','notes',c->>'notes','color',c->>'color','originCode',c->>'originCode','processingDescription',c->>'processingDescription');
 $$;
 create or replace function quiz_private.tasting_public_config(c jsonb) returns jsonb language sql immutable set search_path='' as $$
  select quiz_private.tasting_public_config_v1(c)||jsonb_strip_nulls(jsonb_build_object('questions',c->'questions','ratings',c->'ratings','choiceDetails',c->'choiceDetails','presentation',c->'presentation'))||jsonb_build_object('samples',(select jsonb_agg(jsonb_build_object('id',s->>'id','label',s->>'label','altitudeThreshold',coalesce(coffee->'altitudeThreshold',c->'fields'->'altitudeThreshold')) order by n) from jsonb_array_elements(c->'samples') with ordinality a(s,n) join jsonb_array_elements(c->'coffees') b(coffee) on coffee->>'id'=s->>'coffeeId'));
@@ -833,7 +857,7 @@ begin
  if uid is null then raise exception 'Join or sign in first' using errcode='42501';end if;
  if action in ('tasting_rate','tasting_present') then
   select * into ev from quiz_private.tasting_events t where t.id=(payload->>'id')::uuid for update;
-  if not found then raise exception 'Tasting not found';end if;
+  if not found or ev.archived then raise exception 'Tasting not found';end if;
   if action='tasting_present' then
    if ev.owner_id<>uid or not quiz_private.is_host() then raise exception 'Organiser only' using errcode='42501';end if;
    if coalesce(payload->>'section','') not in ('join','progress','coffees','favourites','standings') then raise exception 'Choose a presentation section';end if;
@@ -853,12 +877,17 @@ begin
   update quiz_private.tasting_entries set ratings=payload->'ratings',rated_at=clock_timestamp() where id=en.id;return '{"accepted":true}';
  end if;
  r=quiz_private.tasting_api_v1(action,payload);
+ if action='tasting_save' then
+  select * into ev from quiz_private.tasting_events t where t.id=(r->>'id')::uuid;
+  insert into quiz_private.tasting_setups(id,owner_id,title,config,revision) values(ev.id,ev.owner_id,ev.title,ev.config,ev.revision) on conflict(id) do nothing;
+  update quiz_private.tasting_events set setup_id=coalesce(setup_id,ev.id) where id=ev.id;
+ end if;
  if action='tasting_state' then
   select * into ev from quiz_private.tasting_events t where t.id=(r->>'id')::uuid;
   r=r||jsonb_build_object('presentationSection',ev.presentation_section);
   if r ? 'entry' then select * into en from quiz_private.tasting_entries x where x.id=(r->'entry'->>'id')::uuid;r=r||jsonb_build_object('myRatings',en.ratings,'ratedAt',en.rated_at);end if;
   if r->>'owner'='true' or r->>'status'='revealed' then r=r||jsonb_build_object('summary',quiz_private.tasting_summary(ev.id));end if;
-  if r->>'owner'='true' then r=r||jsonb_build_object('shareToken',(select t.token from quiz_private.event_reports t where t.source_type='tasting' and t.source_id=ev.id),'shareNames',coalesce((select t.show_names from quiz_private.event_reports t where t.source_type='tasting' and t.source_id=ev.id),false));end if;
+  if r->>'owner'='true' then r=r||jsonb_build_object('setupId',(select t.id from quiz_private.tasting_setups t where t.id=ev.setup_id and not t.archived),'shareToken',(select t.token from quiz_private.event_reports t where t.source_type='tasting' and t.source_id=ev.id),'shareNames',coalesce((select t.show_names from quiz_private.event_reports t where t.source_type='tasting' and t.source_id=ev.id),false));end if;
  end if;return r;
 end;$$;
 create function quiz_private.event_share(payload jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
@@ -866,10 +895,10 @@ declare uid uuid=auth.uid();eid uuid=(payload->>'id')::uuid;kind text=payload->>
 begin
  if uid is null or not quiz_private.is_host() then raise exception 'Organiser only' using errcode='42501';end if;
  if kind='tasting' then select * into ev from quiz_private.tasting_events t where t.id=eid for update;
-  if ev.owner_id is distinct from uid then raise exception 'Own event required' using errcode='42501';end if;
+  if ev.archived or ev.owner_id is distinct from uid then raise exception 'Own event required' using errcode='42501';end if;
   if ev.status<>'revealed' then raise exception 'Publish results first';end if;title=ev.title;standings=quiz_private.tasting_standings(eid);summary=quiz_private.tasting_summary(eid);
  elsif kind='quiz' then select * into s from quiz_private.sessions t where t.id=eid for update;
-  if s.owner_id is distinct from uid then raise exception 'Own event required' using errcode='42501';end if;
+  if s.archived or s.owner_id is distinct from uid then raise exception 'Own event required' using errcode='42501';end if;
   if s.status<>'finished' then raise exception 'Finish the event first';end if;title=s.title;standings=quiz_private.standings(eid);summary='{"samples":[]}';
  else raise exception 'Choose an event type';end if;
  if payload->>'command'='revoke' then delete from quiz_private.event_reports t where t.source_type=kind and t.source_id=eid;return '{"ok":true}';end if;
@@ -889,6 +918,88 @@ create function public.event_results(token uuid) returns jsonb language sql stab
 revoke execute on function public.event_results(uuid) from public;
 grant execute on function public.event_results(uuid) to anon,authenticated;
 
+create function quiz_private.event_management(action text,payload jsonb) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare uid uuid=auth.uid(); incoming jsonb=payload->'event'; cfg jsonb; new_id uuid; event_code text;
+ setup quiz_private.tasting_setups; ev quiz_private.tasting_events; en quiz_private.tasting_entries;
+ r jsonb; v record; pos integer=0; neg integer=0; amount integer; submitted_ratings jsonb;
+begin
+ if uid is null then raise exception 'Join or sign in first' using errcode='42501';end if;
+ if action='tasting_submit' then
+  select * into ev from quiz_private.tasting_events t where t.id=(payload->>'id')::uuid and not t.archived for share;
+  if not found then raise exception 'Tasting not found';end if;
+  select * into en from quiz_private.tasting_entries x where x.event_id=ev.id and x.user_id=uid for update;
+  if not found then raise exception 'Join this tasting first' using errcode='42501';end if;
+  -- A retry returns the original receipt without changing score, timing or ratings.
+  if en.submitted_at is not null then return jsonb_build_object('accepted',true,'duplicate',true,'submittedAt',en.submitted_at);end if;
+  if payload ? 'ratings' then
+   submitted_ratings=payload->'ratings';
+   if jsonb_typeof(submitted_ratings) is distinct from 'object' or pg_column_size(submitted_ratings)>5000 then raise exception 'Submit valid ratings';end if;
+   if ev.config->>'ratings' is distinct from 'true' and submitted_ratings<>'{}'::jsonb then raise exception 'Coffee ratings are disabled';end if;
+   for v in select * from jsonb_each(submitted_ratings) loop
+    if not exists(select 1 from jsonb_array_elements(ev.config->'samples') s where s->>'id'=v.key) or jsonb_typeof(v.value)<>'number' or v.value::text !~ '^-?[0-3]$' then raise exception 'Rate available samples from -3 to +3';end if;
+    amount=(v.value::text)::integer;pos=pos+greatest(0,amount);neg=neg+greatest(0,-amount);
+   end loop;
+   if pos>6 or neg>6 then raise exception 'Use up to 6 positive and 6 negative points';end if;
+  end if;
+  r=quiz_private.tasting_api(action,payload);
+  if payload ? 'ratings' and ev.config->>'ratings'='true' and en.rated_at is null then
+   update quiz_private.tasting_entries set ratings=submitted_ratings,rated_at=submitted_at where id=en.id;
+  end if;
+  return r;
+ end if;
+ if not quiz_private.is_host() then raise exception 'Host access required' using errcode='42501';end if;
+ if action='library' then
+  return jsonb_build_object(
+   'decks',coalesce((select jsonb_agg(to_jsonb(q) order by q.updated_at desc) from (select d.id,d.title,d.slides,d.settings,d.updated_at,d.revision from quiz_private.decks d where d.owner_id=uid and not d.archived) q),'[]'),
+   'sessions',coalesce((select jsonb_agg(to_jsonb(q) order by q.created_at desc) from (select s.id,s.title,s.code,s.mode,s.status,s.created_at from quiz_private.sessions s where s.owner_id=uid and not s.archived) q),'[]'),
+   'tastings',coalesce((select jsonb_agg(to_jsonb(q) order by q.updated_at desc) from (select t.id,t.title,t.config->>'mode' as mode,t.created_at,t.updated_at,t.revision from quiz_private.tasting_setups t where t.owner_id=uid and not t.archived) q),'[]'),
+   'tastingRuns',coalesce((select jsonb_agg(to_jsonb(q) order by q.created_at desc) from (select t.id,t.title,t.code,t.config->>'mode' as mode,quiz_private.tasting_status(t) as status,t.created_at,t.opened_at,t.setup_id from quiz_private.tasting_events t where t.owner_id=uid and not t.archived) q),'[]'));
+ elsif action='delete_hosted_event' then
+  if payload->>'type'='quiz' then
+   update quiz_private.sessions set archived=true,registration_open=false where id=(payload->>'id')::uuid and owner_id=uid;
+  elsif payload->>'type'='tasting' then
+   update quiz_private.tasting_events set archived=true,revision=revision+1 where id=(payload->>'id')::uuid and owner_id=uid;
+  else raise exception 'Choose an event type';end if;
+  if not found then raise exception 'Own event required' using errcode='42501';end if;
+  delete from quiz_private.event_reports t where t.source_type=payload->>'type' and t.source_id=(payload->>'id')::uuid and t.owner_id=uid;
+  return '{"ok":true}';
+ elsif action='tasting_setup_save' then
+  if length(trim(coalesce(incoming->>'title',''))) not between 1 and 160 then raise exception 'Name this tasting';end if;
+  cfg=incoming->'config';perform quiz_private.validate_tasting(cfg);new_id=(incoming->>'id')::uuid;
+  if new_id is null then raise exception 'Setup ID is required';end if;
+  select * into setup from quiz_private.tasting_setups t where t.id=new_id for update;
+  if found then
+   if setup.owner_id<>uid or setup.archived then raise exception 'Own setup required' using errcode='42501';end if;
+   if setup.revision is distinct from (incoming->>'revision')::integer then raise exception 'This setup changed in another window. Reload it before saving.';end if;
+   update quiz_private.tasting_setups set title=trim(incoming->>'title'),config=cfg,revision=revision+1,updated_at=clock_timestamp() where id=setup.id returning * into setup;
+  else
+   insert into quiz_private.tasting_setups(id,owner_id,title,config) values(new_id,uid,trim(incoming->>'title'),cfg) returning * into setup;
+  end if;
+  return to_jsonb(setup)-'owner_id';
+ end if;
+ select * into setup from quiz_private.tasting_setups t where t.id=(payload->>'id')::uuid and not t.archived for update;
+ if not found or setup.owner_id<>uid then raise exception 'Own setup required' using errcode='42501';end if;
+ case action
+ when 'tasting_setup_get' then return to_jsonb(setup)-'owner_id';
+ when 'tasting_setup_delete' then
+  update quiz_private.tasting_setups set archived=true,updated_at=clock_timestamp() where id=setup.id;return '{"ok":true}';
+ when 'tasting_setup_duplicate' then
+  new_id=gen_random_uuid();
+  insert into quiz_private.tasting_setups(id,owner_id,title,config) values(new_id,uid,left(setup.title||' · copy',160),setup.config);
+  return jsonb_build_object('id',new_id);
+ when 'tasting_setup_host' then
+  loop
+   new_id=gen_random_uuid();event_code='T'||upper(substr(replace(new_id::text,'-',''),1,5));
+   begin
+    insert into quiz_private.tasting_events(id,owner_id,title,config,code,setup_id) values(new_id,uid,setup.title,setup.config,event_code,setup.id);exit;
+   exception when unique_violation then null;end;
+  end loop;
+  return jsonb_build_object('id',new_id,'code',event_code);
+ else raise exception 'Unsupported event management action';end case;
+end;$$;
+revoke execute on function quiz_private.event_management(text,jsonb) from public,anon,authenticated;
+
 create function quiz_private.api(action text,payload jsonb) returns jsonb language plpgsql security definer set search_path='' as $$
 declare uid uuid=auth.uid(); ishost boolean=quiz_private.is_host(); s quiz_private.sessions; d quiz_private.decks;
  e quiz_private.entries; a quiz_private.attempts; response_record quiz_private.responses; slide jsonb; current_slide jsonb; result jsonb; ids jsonb;
@@ -898,15 +1009,11 @@ declare uid uuid=auth.uid(); ishost boolean=quiz_private.is_host(); s quiz_priva
 begin
  if uid is null then raise exception 'Join or sign in before continuing' using errcode='42501';end if;
  if payload is null then payload='{}';end if;
+ if action in ('library','delete_hosted_event','tasting_setup_get','tasting_setup_save','tasting_setup_host','tasting_setup_duplicate','tasting_setup_delete','tasting_submit') then return quiz_private.event_management(action,payload);end if;
  if action='share_results' then return quiz_private.event_share(payload);end if;
  if action like 'tasting_%' then return quiz_private.tasting_api(action,payload);end if;
 
- if action='library' then
-  if not ishost then raise exception 'Your account does not have host access' using errcode='42501';end if;
-  return jsonb_build_object('decks',coalesce((select jsonb_agg(to_jsonb(q) order by q.updated_at desc) from (select id,title,slides,settings,updated_at,revision from quiz_private.decks where owner_id=uid and not archived) q),'[]'),
-   'sessions',coalesce((select jsonb_agg(to_jsonb(q) order by q.created_at desc) from (select id,title,code,mode,status,created_at from quiz_private.sessions where owner_id=uid) q),'[]'),
-   'tastings',coalesce((select jsonb_agg(to_jsonb(q) order by q.created_at desc) from (select t.id,t.title,t.code,t.config->>'mode' as mode,quiz_private.tasting_status(t) as status,t.created_at from quiz_private.tasting_events t where t.owner_id=uid) q),'[]'));
- elsif action='save_deck' then
+ if action='save_deck' then
   if not ishost then raise exception 'Host access required' using errcode='42501';end if;
   deckinput=payload->'deck';if length(trim(coalesce(deckinput->>'title',''))) not between 1 and 160 then raise exception 'Give your deck a name of up to 160 characters';end if;
   perform quiz_private.validate_slides(deckinput->'slides');
@@ -936,7 +1043,7 @@ begin
   return jsonb_build_object('id',s.id,'code',s.code);
  elsif action='recover' then
   select * into s from quiz_private.sessions where code=upper(trim(payload->>'code')) for update;
-  if not found then raise exception 'Recovery link is invalid or expired';end if;
+  if not found or s.archived then raise exception 'Recovery link is invalid or expired';end if;
   select * into e from quiz_private.entries where session_id=s.id and recovery_token=(payload->>'token')::uuid and recovery_expires_at>clock_timestamp() for update;
   if not found then raise exception 'Recovery link is invalid or expired';end if;
   if exists(select 1 from quiz_private.entries other where other.session_id=s.id and other.user_id=uid and other.id<>e.id) then raise exception 'This device already belongs to another team. Use a different browser profile.';end if;
@@ -945,7 +1052,7 @@ begin
   return jsonb_build_object('id',s.id);
  elsif action='join' then
   select * into s from quiz_private.sessions where code=upper(trim(payload->>'code')) for share;
-  if not found then raise exception 'That event code was not found';end if;
+  if not found or s.archived then raise exception 'That event code was not found';end if;
   select * into e from quiz_private.entries where session_id=s.id and user_id=uid;
   if found then return jsonb_build_object('id',s.id,'entry',e.id);end if;
   if not s.registration_open or s.status='finished' then raise exception 'Registration is closed. Ask the host to reopen it.';end if;
@@ -962,7 +1069,7 @@ begin
  sid=(payload->>'id')::uuid;
  if action in ('host_action','adjust') then select * into s from quiz_private.sessions where id=sid for update;
  else select * into s from quiz_private.sessions where id=sid for share;end if;
- if not found then raise exception 'Event not found';end if;
+ if not found or s.archived then raise exception 'Event not found';end if;
  current_slide=s.deck->'slides'->s.slide_index;
  select * into a from quiz_private.attempts where id=s.attempt_id;
  select * into e from quiz_private.entries where session_id=s.id and user_id=uid;
@@ -1126,7 +1233,7 @@ revoke execute on function public.quiz_api(text,jsonb) from public,anon;
 grant execute on function public.quiz_api(text,jsonb) to authenticated;
 
 create function quiz_private.can_watch(topic text) returns boolean language sql stable security definer set search_path='' as $$
- select exists(select 1 from quiz_private.sessions s where 'quiz:'||s.id::text=topic and
+ select exists(select 1 from quiz_private.sessions s where not s.archived and 'quiz:'||s.id::text=topic and
   ((s.owner_id=auth.uid() and quiz_private.is_host()) or exists(select 1 from quiz_private.entries e where e.session_id=s.id and e.user_id=auth.uid()) or exists(select 1 from quiz_private.viewers v where v.session_id=s.id and v.user_id=auth.uid())));
 $$;
 revoke execute on function quiz_private.can_watch(text) from public,anon;
@@ -1135,7 +1242,7 @@ create policy quiz_receive on realtime.messages for select to authenticated usin
 
 create function quiz_private.can_read_media(path text) returns boolean language sql stable security definer set search_path='' as $$
  select (quiz_private.is_host() and split_part(path,'/',1)=auth.uid()::text) or exists(
- select 1 from quiz_private.sessions s where
+ select 1 from quiz_private.sessions s where not s.archived and
  (exists(select 1 from quiz_private.entries e where e.session_id=s.id and e.user_id=auth.uid()) or exists(select 1 from quiz_private.viewers v where v.session_id=s.id and v.user_id=auth.uid()))
  and (exists(select 1 from jsonb_array_elements(coalesce(s.deck->'settings'->'logos','[]')) logo where logo->>'image'='media:'||path) or s.deck->'settings'->>'backgroundImage'='media:'||path or s.deck->'slides'->s.slide_index->>'backgroundImage'='media:'||path or s.deck->'slides'->s.slide_index->>'image'='media:'||path or exists(select 1 from quiz_private.attempts a, jsonb_array_elements(s.deck->'slides') slide where a.id=s.attempt_id and a.slide_ids ? (slide->>'id') and (slide->>'image'='media:'||path or slide->>'backgroundImage'='media:'||path))));
 $$;
@@ -1147,11 +1254,11 @@ create policy quiz_media_upload on storage.objects for insert to authenticated w
 -- One deterministic avatar and one pour photo per team/round. Replacements do
 -- not accumulate unlimited objects. Membership follows recovered team identity.
 create function quiz_private.can_write_team_media(path text) returns boolean language sql stable security definer set search_path='' as $$
- select exists(select 1 from quiz_private.entries e join quiz_private.sessions s on s.id=e.session_id where e.user_id=auth.uid() and s.status<>'finished' and split_part(path,'/',1)=s.id::text and split_part(path,'/',2)=e.id::text and array_length(string_to_array(path,'/'),1)=3 and
+ select exists(select 1 from quiz_private.entries e join quiz_private.sessions s on s.id=e.session_id where not s.archived and e.user_id=auth.uid() and s.status<>'finished' and split_part(path,'/',1)=s.id::text and split_part(path,'/',2)=e.id::text and array_length(string_to_array(path,'/'),1)=3 and
  (split_part(path,'/',3)='avatar.webp' or exists(select 1 from quiz_private.round_runs r where r.session_id=s.id and split_part(path,'/',3)=r.round_id||'.webp' and r.kind='pour' and r.stage='submissions' and r.closed_at is null and clock_timestamp()<r.deadline and e.id=any(r.eligible_entries) and not exists(select 1 from quiz_private.round_entries re where re.run_id=r.id and re.entry_id=e.id))));
 $$;
 create function quiz_private.can_read_team_media(path text) returns boolean language sql stable security definer set search_path='' as $$
- select exists(select 1 from quiz_private.sessions s where s.id::text=split_part(path,'/',1) and
+ select exists(select 1 from quiz_private.sessions s where not s.archived and s.id::text=split_part(path,'/',1) and
  ((s.owner_id=auth.uid() and quiz_private.is_host()) or exists(select 1 from quiz_private.entries e where e.session_id=s.id and e.user_id=auth.uid()) or exists(select 1 from quiz_private.viewers v where v.session_id=s.id and v.user_id=auth.uid())) and
  (exists(select 1 from quiz_private.entries en where en.session_id=s.id and en.avatar='team-media:'||path) or exists(select 1 from quiz_private.entries en where en.session_id=s.id and en.user_id=auth.uid() and en.id::text=split_part(path,'/',2)) or exists(select 1 from quiz_private.round_entries re join quiz_private.round_runs r on r.id=re.run_id where r.session_id=s.id and re.photo='team-media:'||path and ((s.owner_id=auth.uid() and quiz_private.is_host()) or (s.deck->'slides'->s.slide_index->>'roundId'=r.round_id and s.deck->'slides'->s.slide_index->>'kind' in ('pour-vote','pour-results'))))));
 $$;

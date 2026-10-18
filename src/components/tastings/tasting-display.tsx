@@ -2,8 +2,8 @@
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { useTasting } from "@/lib/use-tasting";
-import { Standings } from "./standings";
-import { Brand, Notice } from "./ui";
+import { Standings } from "../standings";
+import { Brand, Notice } from "../ui";
 import { TastingResultsView, submissionDuration } from "./tasting-results";
 import { TastingClock } from "./tasting-form";
 export function TastingDisplay({ id }: { id: string }) {
@@ -50,7 +50,7 @@ function Results({ id, token }: { id: string; token: string }) {
   return (
     <main className="tasting-display">
       <header>
-        <Brand />
+        <Brand linked={false} />
         <button
           className="button secondary"
           onClick={() => {

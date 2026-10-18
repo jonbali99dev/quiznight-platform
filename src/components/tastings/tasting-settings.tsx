@@ -14,7 +14,7 @@ import {
   questionSet,
   type TastingQuestion,
 } from "@/lib/tasting-questions";
-import { Modal } from "./ui";
+import { Modal } from "../ui";
 export function TastingSettings({
   config,
   title,
@@ -317,6 +317,21 @@ export function TastingSettings({
                     }
                   />
                 </label>
+                {config.mode === "match" && (
+                  <label className="attribute-row">
+                    Full processing description
+                    <input
+                      value={c.processingDescription || ""}
+                      maxLength={400}
+                      placeholder="Optional — replaces processing labels in the reference"
+                      onChange={(e) =>
+                        changeCoffee(c.id, {
+                          processingDescription: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                )}
                 <label className="attribute-row">
                   Processing
                   <select

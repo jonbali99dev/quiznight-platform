@@ -5,9 +5,9 @@ import { Copy, Download, ExternalLink, Play } from "lucide-react";
 import { api, client } from "@/lib/supabase";
 import { useTasting } from "@/lib/use-tasting";
 import type { TastingState, TastingStanding } from "@/lib/tasting";
-import { Brand, Modal, Notice } from "./ui";
-import { EventSharing } from "./event-sharing";
-import { Login } from "./login";
+import { Brand, Modal, Notice } from "../ui";
+import { EventSharing } from "../event-sharing";
+import { Login } from "../login";
 import { TastingClock } from "./tasting-form";
 import { TastingStandings, TastingResultsView } from "./tasting-results";
 function csvCell(value: unknown) {
@@ -87,8 +87,11 @@ function Dashboard({ id }: { id: string }) {
           Studio
         </a>
         <h1>{state?.title || "Tasting"}</h1>
-        {state?.status === "draft" && (
-          <a className="button secondary" href={`/tastings/${id}/edit`}>
+        {state?.setupId && (
+          <a
+            className="button secondary"
+            href={`/tastings/${state.setupId}/edit`}
+          >
             Edit setup
           </a>
         )}
@@ -97,9 +100,12 @@ function Dashboard({ id }: { id: string }) {
           disabled={busy || !state?.owner}
           onClick={() =>
             void task(async () => {
-              const result = await api<{ id: string }>("tasting_duplicate", {
-                id,
-              });
+              if (!state?.setupId)
+                throw Error("This event has no reusable setup.");
+              const result = await api<{ id: string }>(
+                "tasting_setup_duplicate",
+                { id: state.setupId },
+              );
               location.href = `/tastings/${result.id}/edit`;
             })
           }

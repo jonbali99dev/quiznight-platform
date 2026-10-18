@@ -1,4 +1,4 @@
-import { TastingParticipant } from "@/components/tasting-participant";
+import { TastingParticipant } from "@/components/tastings/tasting-participant";
 export default async function Page({
   params,
 }: {

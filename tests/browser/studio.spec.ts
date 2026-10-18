@@ -45,7 +45,7 @@ test("private library and editor preserve typing, autosave and slide ordering", 
   await expect(
     page.getByRole("button", { name: deck.title, exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Edit deck", exact: true }).click();
+  await page.getByRole("button", { name: "Edit setup", exact: true }).click();
   await page
     .getByRole("textbox", { name: "Headline", exact: true })
     .fill("Coffee brings us together.");
@@ -1233,7 +1233,7 @@ test("deck graph colours persist and explicit animations work on a reduced-motio
   });
   const palette = ["#795ad6", "#dca145", "#319e90", "#e47987", "#508ccb"];
   await page.goto("/");
-  await page.getByRole("button", { name: "Edit deck", exact: true }).click();
+  await page.getByRole("button", { name: "Edit setup", exact: true }).click();
   await page
     .getByRole("combobox", { name: "Slide type", exact: true })
     .selectOption("question");
@@ -1255,7 +1255,7 @@ test("deck graph colours persist and explicit animations work on a reduced-motio
   expect(saved.settings?.chartColors).toEqual(palette);
   expect(saved.settings?.motion).toBe("animated");
   await page.reload();
-  await page.getByRole("button", { name: "Edit deck", exact: true }).click();
+  await page.getByRole("button", { name: "Edit setup", exact: true }).click();
   await page.getByRole("button", { name: "Deck style", exact: true }).click();
   for (let i = 0; i < 5; i++)
     await expect(
@@ -1716,7 +1716,7 @@ test("SVG sponsor logos upload as bounded WebP and sit in a reserved corner", as
     });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Edit deck", exact: true }).click();
+  await page.getByRole("button", { name: "Edit setup", exact: true }).click();
   await page.getByRole("button", { name: "Deck style", exact: true }).click();
   const style = page.getByRole("dialog", { name: "Deck style", exact: true });
   await style.locator('input[type="file"][accept*="svg"]').setInputFiles({
