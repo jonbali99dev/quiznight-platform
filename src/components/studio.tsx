@@ -63,7 +63,18 @@ export function Studio() {
     }
   }
   useEffect(() => {
+    const recoveryReturn = () => {
+      const fragment = new URLSearchParams(window.location.hash.slice(1));
+      if (fragment.get("type") === "recovery" || fragment.has("error")) {
+        window.location.replace(`/reset-password${window.location.hash}`);
+        return true;
+      }
+      return false;
+    };
+    if (recoveryReturn()) return;
+    window.addEventListener("hashchange", recoveryReturn);
     void load();
+    return () => window.removeEventListener("hashchange", recoveryReturn);
   }, []);
   async function task(fn: () => Promise<void>) {
     setBusy(true);

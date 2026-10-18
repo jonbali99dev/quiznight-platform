@@ -9,6 +9,22 @@ const connection = projectConfig({
 });
 export const configured = connection.configured;
 const clients: Record<string, SupabaseClient> = {};
+let recovery: SupabaseClient | undefined;
+// Recovery credentials belong to this tab, never the persistent host/player sessions.
+export function recoveryClient() {
+  if (!configured)
+    throw new Error(
+      "Connect this app to Supabase before resetting a password.",
+    );
+  return (recovery ??= createClient(connection.url, connection.key, {
+    auth: {
+      storageKey: "slurpsup-recovery",
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  }));
+}
 export function client(role: "host" | "player" | "display" = "host") {
   if (!configured)
     throw new Error(
