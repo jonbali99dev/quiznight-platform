@@ -59,6 +59,9 @@ export function Login({ onSuccess }: { onSuccess: () => Promise<void> }) {
         {busy ? "Signing in…" : "Sign in"}
         <ArrowRight size={18} />
       </button>
+      <a className="text-button" href="/reset-password">
+        Forgot password?
+      </a>
     </form>
   );
 }
