@@ -4,15 +4,12 @@ import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
-  Copy,
   Coffee,
-  Folder,
   Layers,
   LogOut,
   Plus,
   Radio,
   Search,
-  Trash2,
   Users,
 } from "lucide-react";
 import { api, client, configured } from "@/lib/supabase";
@@ -21,10 +18,22 @@ import { Brand, Empty, Modal, Notice } from "./ui";
 import { SlideView } from "./slide-view";
 import { Editor } from "./editor";
 import { Login } from "./login";
-import type { TastingSummary } from "@/lib/tasting";
+import type { TastingSetupSummary, TastingSummary } from "@/lib/tasting";
+import {
+  eventDate,
+  eventTypeLabels,
+  hostedEvents,
+  type EventLibrary,
+} from "@/lib/events";
+import { SetupCard, HostedEventRow } from "./events/library-cards";
 export function Studio() {
   const [create, setCreate] = useState(false);
-  const [tastings, setTastings] = useState<TastingSummary[]>([]);
+  const [tastings, setTastings] = useState<TastingSetupSummary[]>([]);
+  const [tastingRuns, setTastingRuns] = useState<TastingSummary[]>([]);
+  const [statusFilter, setStatusFilter] = useState("all"),
+    [typeFilter, setTypeFilter] = useState("all"),
+    [dateFrom, setDateFrom] = useState(""),
+    [dateTo, setDateTo] = useState("");
   const [decks, setDecks] = useState<Deck[]>([]),
     [events, setEvents] = useState<SessionSummary[]>([]),
     [selected, setSelected] = useState<Deck | null>(null),
@@ -43,14 +52,11 @@ export function Studio() {
       const { data } = await client().auth.getUser();
       if (data.user && !data.user.is_anonymous) {
         setUser(data.user.email ?? "Host");
-        const r = await api<{
-          decks: Deck[];
-          sessions: SessionSummary[];
-          tastings?: TastingSummary[];
-        }>("library");
+        const r = await api<EventLibrary>("library");
         setDecks(r.decks);
         setEvents(r.sessions);
         setTastings(r.tastings || []);
+        setTastingRuns(r.tastingRuns || []);
       } else setUser(null);
     } catch (e) {
       setError((e as Error).message);
@@ -125,6 +131,14 @@ export function Studio() {
         }
       />
     );
+  const hosted = hostedEvents({ sessions: events, tastingRuns });
+  const shownHosted = hosted.filter(
+    (e) =>
+      (statusFilter === "all" || e.status === statusFilter) &&
+      (typeFilter === "all" || e.type === typeFilter) &&
+      (!dateFrom || eventDate(e.createdAt) >= dateFrom) &&
+      (!dateTo || eventDate(e.createdAt) <= dateTo),
+  );
   const shown = decks.filter((d) =>
     d.title.toLowerCase().includes(search.toLowerCase()),
   );
@@ -145,7 +159,7 @@ export function Studio() {
             onClick={() => setTab("events")}
           >
             <Radio size={19} />
-            Hosted events<span>{events.length}</span>
+            Hosted events<span>{hosted.length}</span>
           </button>
           <button
             className={tab === "guide" ? "active" : ""}
@@ -171,6 +185,7 @@ export function Studio() {
                     setDecks([]);
                     setEvents([]);
                     setTastings([]);
+                    setTastingRuns([]);
                   })
                 : setLogin(true)
             }
@@ -185,6 +200,7 @@ export function Studio() {
         </div>
       </aside>
       <main className="studio-main">
+        {error && <Notice>{error}</Notice>}
         {tab === "decks" ? (
           <>
             <div className="page-heading">
@@ -215,7 +231,6 @@ export function Studio() {
                 />
               </label>
             </div>
-            {error && <Notice>{error}</Notice>}
             {!configured && (
               <Notice>
                 Studio preview is ready. Add your Supabase environment variables
@@ -224,149 +239,124 @@ export function Studio() {
             )}
             <div className="deck-grid">
               {shown.map((d) => (
-                <article className="deck-card" key={d.id}>
-                  <button
-                    className="deck-preview"
-                    onClick={() => setSelected(d)}
-                    aria-label={`Edit ${d.title}`}
-                  >
-                    <SlideView
-                      slide={d.slides[0]}
-                      settings={d.settings}
-                      compact
-                    />
-                  </button>
-                  <div className="deck-info">
-                    <div>
-                      <button
-                        className="icon-button"
-                        title="Duplicate deck"
-                        onClick={() =>
-                          void task(async () => {
-                            await api("save_deck", {
-                              deck: {
-                                ...d,
-                                id: crypto.randomUUID(),
-                                title: `${d.title} · copy`,
-                                revision: 0,
-                              },
-                            });
-                            await load();
-                          })
-                        }
-                      >
-                        <Copy size={16} />
-                      </button>
-                    </div>
-                    <span className="badge">Presentation quiz</span>
-                    <h3>
-                      <button onClick={() => setSelected(d)}>{d.title}</button>
-                    </h3>
-                    <p>
-                      <Layers size={14} />
-                      {d.slides.length} slides<span>·</span>
-                      {new Date(d.updated_at).toLocaleDateString("en-AU")}
-                    </p>
-                    <div className="card-actions">
-                      <button
-                        className="button secondary"
-                        onClick={() => setSelected(d)}
-                      >
-                        Edit deck
-                      </button>
-                      <button
-                        className="button primary"
-                        onClick={() => {
-                          setLaunch(d);
-                          setEventName(d.title);
-                        }}
-                      >
-                        Host
-                        <ArrowUpRight size={15} />
-                      </button>
-                      <button
-                        className="icon-button"
-                        aria-label={`Archive ${d.title}`}
-                        onClick={() => {
-                          if (
-                            confirm(
-                              `Archive “${d.title}”? Existing events remain available.`,
-                            )
-                          )
-                            void task(async () => {
-                              await api("archive_deck", { id: d.id });
-                              await load();
-                            });
-                        }}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  </div>
-                </article>
+                <SetupCard
+                  key={d.id}
+                  title={d.title}
+                  type="quiz"
+                  date={d.updated_at}
+                  disabled={busy}
+                  onEdit={() => setSelected(d)}
+                  cover={
+                    <button
+                      className="deck-preview"
+                      onClick={() => setSelected(d)}
+                      aria-label={`Edit ${d.title}`}
+                    >
+                      <SlideView
+                        slide={d.slides[0]}
+                        settings={d.settings}
+                        compact
+                      />
+                    </button>
+                  }
+                  edit={
+                    <button
+                      className="button secondary"
+                      onClick={() => setSelected(d)}
+                    >
+                      Edit setup
+                    </button>
+                  }
+                  onHost={() => {
+                    setLaunch(d);
+                    setEventName(d.title);
+                  }}
+                  onDuplicate={() =>
+                    void task(async () => {
+                      await api("save_deck", {
+                        deck: {
+                          ...d,
+                          id: crypto.randomUUID(),
+                          title: `${d.title} · copy`,
+                          revision: 0,
+                        },
+                      });
+                      await load();
+                    })
+                  }
+                  onDelete={() => {
+                    if (
+                      confirm(
+                        `Delete setup “${d.title}”? Hosted events will remain available.`,
+                      )
+                    )
+                      void task(async () => {
+                        await api("archive_deck", { id: d.id });
+                        await load();
+                      });
+                  }}
+                />
               ))}
               {tastings
                 .filter((t) =>
                   t.title.toLowerCase().includes(search.toLowerCase()),
                 )
                 .map((t) => (
-                  <article className="deck-card" key={t.id}>
-                    <a
-                      href={`/tastings/${t.id}${t.status === "draft" ? "/edit" : ""}`}
-                      className="tasting-deck-cover"
-                    >
-                      <Coffee size={34} />
-                      <strong>
-                        {t.mode === "match"
-                          ? "Blind coffee matching"
-                          : "Processing identification"}
-                      </strong>
-                    </a>
-                    <div className="deck-info">
-                      <span className="badge">
-                        {t.mode === "match"
-                          ? "Coffee matching"
-                          : "Processing identification"}
-                      </span>
-                      <h3>{t.title}</h3>
-                      <p>
-                        {t.status} ·{" "}
-                        {new Date(t.created_at).toLocaleDateString("en-AU")}
-                      </p>
-                      <div className="card-actions">
-                        {t.status === "draft" && (
-                          <a
-                            className="button secondary"
-                            href={`/tastings/${t.id}/edit`}
-                          >
-                            Edit setup
-                          </a>
-                        )}
-                        <a
-                          className="button primary"
-                          href={`/tastings/${t.id}`}
-                        >
-                          Host
-                          <ArrowUpRight size={15} />
-                        </a>
-                        <button
-                          className="icon-button"
-                          aria-label={`Reuse ${t.title}`}
-                          onClick={() =>
-                            void task(async () => {
-                              const r = await api<{ id: string }>(
-                                "tasting_duplicate",
-                                { id: t.id },
-                              );
-                              location.href = `/tastings/${r.id}/edit`;
-                            })
-                          }
-                        >
-                          <Copy size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  </article>
+                  <SetupCard
+                    key={t.id}
+                    title={t.title}
+                    type={t.mode}
+                    date={t.updated_at || t.created_at}
+                    disabled={busy}
+                    editHref={`/tastings/${t.id}/edit`}
+                    cover={
+                      <a
+                        href={`/tastings/${t.id}/edit`}
+                        className="tasting-deck-cover"
+                        aria-label={`Edit ${t.title}`}
+                      >
+                        <Coffee size={34} />
+                        <strong>{eventTypeLabels[t.mode]}</strong>
+                      </a>
+                    }
+                    edit={
+                      <a
+                        className="button secondary"
+                        href={`/tastings/${t.id}/edit`}
+                      >
+                        Edit setup
+                      </a>
+                    }
+                    onHost={() =>
+                      void task(async () => {
+                        const run = await api<{ id: string }>(
+                          "tasting_setup_host",
+                          { id: t.id },
+                        );
+                        location.href = `/tastings/${run.id}`;
+                      })
+                    }
+                    onDuplicate={() =>
+                      void task(async () => {
+                        const copy = await api<{ id: string }>(
+                          "tasting_setup_duplicate",
+                          { id: t.id },
+                        );
+                        location.href = `/tastings/${copy.id}/edit`;
+                      })
+                    }
+                    onDelete={() => {
+                      if (
+                        confirm(
+                          `Delete setup “${t.title}”? Hosted events will remain available.`,
+                        )
+                      )
+                        void task(async () => {
+                          await api("tasting_setup_delete", { id: t.id });
+                          await load();
+                        });
+                    }}
+                  />
                 ))}
               <button className="new-deck-card" onClick={() => setCreate(true)}>
                 <span>
@@ -388,38 +378,107 @@ export function Studio() {
                 <p>Manage sessions and results.</p>
               </div>
             </div>
-            {events.length ? (
+            <div className="event-filters">
+              <label>
+                Status
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="all">All statuses</option>
+                  <option value="live">Live</option>
+                  <option value="completed">Completed</option>
+                </select>
+              </label>
+              <label>
+                Event type
+                <select
+                  value={typeFilter}
+                  onChange={(e) => setTypeFilter(e.target.value)}
+                >
+                  <option value="all">All types</option>
+                  {Object.entries(eventTypeLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                From
+                <input
+                  type="date"
+                  value={dateFrom}
+                  max={dateTo || undefined}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                />
+              </label>
+              <label>
+                To
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={(e) => setDateTo(e.target.value)}
+                />
+              </label>
+              {(statusFilter !== "all" ||
+                typeFilter !== "all" ||
+                dateFrom ||
+                dateTo) && (
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    setStatusFilter("all");
+                    setTypeFilter("all");
+                    setDateFrom("");
+                    setDateTo("");
+                  }}
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+            {shownHosted.length ? (
               <div className="event-list">
-                {events.map((s) => (
-                  <a href={`/host/${s.id}`} key={s.id} className="event-row">
-                    <span className="event-icon">
-                      <Radio />
-                    </span>
-                    <div>
-                      <h3>{s.title}</h3>
-                      <p>
-                        {s.mode === "team"
-                          ? "Team competition"
-                          : "Solo competition"}{" "}
-                        · {new Date(s.created_at).toLocaleDateString("en-AU")}
-                      </p>
-                    </div>
-                    <span className="badge">{s.status}</span>
-                    <strong>{s.code}</strong>
-                    <ArrowRight />
-                  </a>
+                {shownHosted.map((event) => (
+                  <HostedEventRow
+                    key={`${event.type}:${event.id}`}
+                    event={event}
+                    disabled={busy}
+                    onDelete={() => {
+                      if (
+                        confirm(
+                          `Delete hosted event “${event.title}”? Its join, display and shared results links will stop working. The reusable setup will remain.`,
+                        )
+                      )
+                        void task(async () => {
+                          await api("delete_hosted_event", {
+                            id: event.id,
+                            type: event.type === "quiz" ? "quiz" : "tasting",
+                          });
+                          await load();
+                        });
+                    }}
+                  />
                 ))}
               </div>
             ) : (
               <Empty
-                title="No sessions yet"
-                body="Create a setup, then choose Host to run an event."
+                title={
+                  hosted.length ? "No matching events" : "No hosted events yet"
+                }
+                body={
+                  hosted.length
+                    ? "Try a different filter or date range."
+                    : "Choose Host on a setup to create a separate event."
+                }
                 action={
                   <button
                     className="button primary"
                     onClick={() => setTab("decks")}
                   >
-                    Go to my decks
+                    Go to Events
                   </button>
                 }
               />
@@ -462,7 +521,7 @@ export function Studio() {
                 [
                   "06",
                   "Share or run again",
-                  "Create a results link after publication; names are hidden unless you include them. Export results for your records. Duplicate a setup to run it again with fresh entries.",
+                  "Create a results link after publication; names are hidden unless you include them. Export results for your records. Choose Host on the setup to run it again with fresh entries. Editing the setup never changes an existing hosted event.",
                 ],
               ].map(([n, t, b]) => (
                 <article key={n}>
@@ -545,7 +604,6 @@ export function Studio() {
               This event keeps its own copy of the deck. Your template stays
               reusable.
             </p>
-            {error && <Notice>{error}</Notice>}
             <button className="button primary" disabled={busy}>
               Create event
               <ArrowRight size={18} />

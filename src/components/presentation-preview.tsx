@@ -322,7 +322,7 @@ export function PresentationPreview({
         <section className="preview-participant">
           <h3>Phone screen</h3>
           <div className="preview-phone">
-            <Brand />
+            <Brand linked={false} />
             {special ? (
               <SpecialParticipant
                 key={`${slide.id}:${replay}`}

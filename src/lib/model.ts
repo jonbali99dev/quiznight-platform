@@ -35,6 +35,8 @@ export const slideSchema = z
     id: z.string().uuid(),
     kind: z.enum(kinds),
     roundId: z.string().uuid().optional(),
+    // Visual docking is independent of the round's scoring identity.
+    undocked: z.boolean().optional(),
     formItems: z.array(formItemSchema).min(1).max(24).optional(),
     awardStart: z.number().int().min(0).max(100000).optional(),
     awardDrop: z.number().int().min(0).max(100000).optional(),

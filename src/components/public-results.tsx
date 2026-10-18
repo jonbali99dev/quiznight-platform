@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { client } from "@/lib/supabase";
 import type { TastingResults, TastingStanding } from "@/lib/tasting";
 import { Brand, Notice } from "./ui";
-import { TastingResultsView, TastingStandings } from "./tasting-results";
+import { TastingResultsView, TastingStandings } from "./tastings/tasting-results";
 export function PublicResults({ token }: { token: string }) {
   const [report, setReport] = useState<{
       title: string;
@@ -30,7 +30,7 @@ export function PublicResults({ token }: { token: string }) {
   }, [token]);
   return (
     <main className="tasting-page">
-      <Brand />
+      <Brand linked={false} />
       {error ? (
         <Notice>{error}</Notice>
       ) : report ? (

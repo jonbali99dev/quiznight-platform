@@ -6,11 +6,11 @@ import {
   publicTastingConfig,
   tastingConfigSchema,
   type TastingConfig,
-  type TastingEvent,
+  type TastingSetup,
   type TastingState,
 } from "@/lib/tasting";
-import { Modal, Notice } from "./ui";
-import { Login } from "./login";
+import { Modal, Notice } from "../ui";
+import { Login } from "../login";
 import { TastingForm } from "./tasting-form";
 import { TastingSettings } from "./tasting-settings";
 export function TastingBuilder({ id }: { id?: string }) {
@@ -29,15 +29,9 @@ export function TastingBuilder({ id }: { id?: string }) {
     void (async () => {
       try {
         if (id) {
-          const s = await api<TastingState>("tasting_state", { id });
-          if (!s.owner || !s.hostConfig)
-            throw Error("Only the organiser can edit this tasting.");
-          if (s.status !== "draft")
-            throw Error(
-              "This tasting has started. Duplicate it from its dashboard to make changes.",
-            );
+          const s = await api<TastingSetup>("tasting_setup_get", { id });
           if (active) {
-            setConfig(s.hostConfig);
+            setConfig(s.config);
             setTitle(s.title);
             setRevision(s.revision);
             setEventId(s.id);
@@ -104,11 +98,11 @@ export function TastingBuilder({ id }: { id?: string }) {
         setLogin(true);
         return;
       }
-      const saved = await api<TastingEvent>("tasting_save", {
+      await api<TastingSetup>("tasting_setup_save", {
         event: { id: eventId, title, revision, config: result.data },
       });
       if (!id) localStorage.removeItem("tasting-new-setup");
-      location.href = `/tastings/${saved.id}`;
+      location.href = "/";
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -145,7 +139,7 @@ export function TastingBuilder({ id }: { id?: string }) {
   return (
     <main className="tasting-builder">
       <header className="tasting-toolbar">
-        <a href={id ? `/tastings/${id}` : "/"} className="button secondary">
+        <a href="/" className="button secondary">
           Back
         </a>
         <h1>Tasting setup</h1>

@@ -1,15 +1,21 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Coffee, X } from "lucide-react";
-export function Brand() {
-  return (
-    <a href="/" className="brand">
+export function Brand({ linked = true }: { linked?: boolean }) {
+  const content = (
+    <>
       <span className="brand-symbol" aria-hidden="true" />
       <span>
-        SlurpsUp
-        <small>STUDIO</small>
+        SlurpsUp<small>STUDIO</small>
       </span>
+    </>
+  );
+  return linked ? (
+    <a href="/" className="brand">
+      {content}
     </a>
+  ) : (
+    <div className="brand">{content}</div>
   );
 }
 export function Notice({ children }: { children: React.ReactNode }) {

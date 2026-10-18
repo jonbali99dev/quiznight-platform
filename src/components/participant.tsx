@@ -22,7 +22,7 @@ import type { PublicSlide, SessionState } from "@/lib/model";
 import { AvatarPicker, TeamAvatar } from "./team-avatar";
 import { ResultsMarker, ResponseCounter } from "./live-progress";
 import { SpecialParticipant } from "./special-rounds";
-import { TastingParticipant } from "./tasting-participant";
+import { TastingParticipant } from "./tastings/tasting-participant";
 function Answer({
   slide,
   state,
@@ -251,7 +251,7 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
   if (!state)
     return (
       <div className="phone-shell">
-        <Brand />
+        <Brand linked={false} />
         <h2>Connecting…</h2>
         {error && <Notice>{error}</Notice>}
         <button className="text-button" onClick={onLeave}>
@@ -263,7 +263,7 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
   if (error?.includes("Join this event"))
     return (
       <main className="phone-shell">
-        <Brand />
+        <Brand linked={false} />
         <Notice>This team has moved to another device.</Notice>
         <button className="button secondary" onClick={onLeave}>
           Back to joining
@@ -278,7 +278,7 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
   return (
     <main className="phone-shell" data-motion={s.settings?.motion}>
       <header className="phone-header">
-        <Brand />
+        <Brand linked={false} />
         <span className={`connection ${connected ? "online" : ""}`}>
           {connected ? "Live" : "Reconnecting"}
         </span>
@@ -468,7 +468,7 @@ export function Participant() {
     );
   return (
     <main className="join-page">
-      <Brand />
+      <Brand linked={false} />
       <div className="join-intro">
         <h1>Join the game</h1>
       </div>

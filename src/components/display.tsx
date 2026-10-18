@@ -14,7 +14,7 @@ function Screen({ id, token }: { id: string; token: string }) {
   if (!state)
     return (
       <main className="loading-page">
-        <Brand />
+        <Brand linked={false} />
         <h1>Getting the room ready…</h1>
         {error && <Notice>{error}</Notice>}
       </main>
@@ -23,7 +23,7 @@ function Screen({ id, token }: { id: string; token: string }) {
   return (
     <main className="venue" data-motion={s.settings?.motion}>
       <div className="venue-bar">
-        <Brand />
+        <Brand linked={false} />
         <div>
           <span>
             {s.entryCount} {s.mode === "team" ? "teams" : "competitors"}
@@ -130,7 +130,7 @@ export function Display({ id }: { id: string }) {
     <Screen id={id} token={token} />
   ) : (
     <main className="loading-page">
-      <Brand />
+      <Brand linked={false} />
       {error ? <Notice>{error}</Notice> : <h1>Opening the venue screen…</h1>}
     </main>
   );

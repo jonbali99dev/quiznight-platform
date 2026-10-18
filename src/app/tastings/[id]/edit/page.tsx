@@ -1,4 +1,4 @@
-import { TastingBuilder } from "@/components/tasting-builder";
+import { TastingBuilder } from "@/components/tastings/tasting-builder";
 export default async function Page({
   params,
 }: {

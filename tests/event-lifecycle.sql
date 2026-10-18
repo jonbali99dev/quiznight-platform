@@ -1,0 +1,72 @@
+begin;
+insert into auth.users(id,email,email_confirmed_at,is_anonymous) values
+ ('00000000-0000-4000-8000-000000009001','lifecycle-host@example.invalid',now(),false),
+ ('00000000-0000-4000-8000-000000009009','lifecycle-other@example.invalid',now(),false),
+ ('00000000-0000-4000-8000-000000009002',null,null,true),
+ ('00000000-0000-4000-8000-000000009003',null,null,true);
+insert into quiz_private.host_emails values('lifecycle-host@example.invalid'),('lifecycle-other@example.invalid');
+set local role authenticated;
+do $$
+declare h text='00000000-0000-4000-8000-000000009001';other_host text='00000000-0000-4000-8000-000000009009';player text='00000000-0000-4000-8000-000000009002';
+ setup_id text='00000000-0000-4000-8000-000000009100';cid text='00000000-0000-4000-8000-000000009200';sid text='00000000-0000-4000-8000-000000009300';
+ cfg jsonb;c jsonb;r jsonb;run1 text;run2 text;run_code text;token text;receipt jsonb;failed boolean;answers jsonb;
+begin
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',h)::text,true);
+ c=jsonb_build_object('id',cid,'name','Original','roaster','Roaster','origin','Sidama','country','231','continent','Africa','process','washed','processingDescription','Anaerobic thermal shock washed','fermentation','advanced','altitude',1800,'varietal','Heirloom','notes','Berries');
+ cfg=jsonb_build_object('mode','match','ratings',true,'durationMinutes',30,'labelStyle','letters','instructions','','fields',jsonb_build_object('process',true,'fermentation',true,'origin','none','altitude',false,'altitudeThreshold',1700),'points',jsonb_build_object('process',1,'fermentation',1,'origin',1,'altitude',1,'match',10),'coffees',jsonb_build_array(c),'samples',jsonb_build_array(jsonb_build_object('id',sid,'label','A','coffeeId',cid)));
+ r=public.quiz_api('tasting_setup_save',jsonb_build_object('event',jsonb_build_object('id',setup_id,'title','Reusable tasting','config',cfg,'revision',0)));
+ assert r->>'revision'='1','Setup not saved';
+ r=public.quiz_api('library','{}');assert jsonb_array_length(r->'tastings')=1 and jsonb_array_length(r->'tastingRuns')=0,'Saving created a hosted run';
+ run1=public.quiz_api('tasting_setup_host',jsonb_build_object('id',setup_id))->>'id';
+ r=public.quiz_api('tasting_state',jsonb_build_object('id',run1));run_code=r->>'code';assert r->>'setupId'=setup_id,'Run lost source';
+ perform public.quiz_api('tasting_action',jsonb_build_object('id',run1,'command','start'));
+ cfg=jsonb_set(cfg,'{coffees,0,name}','"Updated"');
+ perform public.quiz_api('tasting_setup_save',jsonb_build_object('event',jsonb_build_object('id',setup_id,'title','Edited setup','config',cfg,'revision',1)));
+ assert public.quiz_api('tasting_state',jsonb_build_object('id',run1))->'hostConfig'->'coffees'->0->>'name'='Original','Live run changed when editing setup';
+ run2=public.quiz_api('tasting_setup_host',jsonb_build_object('id',setup_id))->>'id';assert run2<>run1,'Rehosting reused old run';
+ assert public.quiz_api('tasting_state',jsonb_build_object('id',run2))->'hostConfig'->'coffees'->0->>'name'='Updated','New run did not use latest setup';
+ failed=false;begin perform public.quiz_api('tasting_setup_save',jsonb_build_object('event',jsonb_build_object('id',setup_id,'title','Stale','config',cfg,'revision',1)));exception when raise_exception then failed=true;end;assert failed,'Stale setup accepted';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',other_host)::text,true);
+ failed=false;begin perform public.quiz_api('tasting_setup_get',jsonb_build_object('id',setup_id));exception when insufficient_privilege then failed=true;end;assert failed,'Other host read setup';
+ failed=false;begin perform public.quiz_api('tasting_setup_delete',jsonb_build_object('id',setup_id));exception when insufficient_privilege then failed=true;end;assert failed,'Other host deleted setup';
+ failed=false;begin perform public.quiz_api('delete_hosted_event',jsonb_build_object('id',run1,'type','tasting'));exception when insufficient_privilege then failed=true;end;assert failed,'Other host deleted run';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',player)::text,true);
+ perform public.quiz_api('tasting_join',jsonb_build_object('id',run1,'name','Participant','email','person@example.invalid'));
+ r=public.quiz_api('tasting_state',jsonb_build_object('id',run1));assert r->'config'->'coffees'->0->>'processingDescription'='Anaerobic thermal shock washed','Full processing descriptor missing';assert not(r->'config'->'coffees'->0 ? 'country') and not(r->'config'->'samples'->0 ? 'coffeeId'),'Private matching key exposed';
+ answers=jsonb_build_array(jsonb_build_object('sampleId',sid,'coffeeId',cid));
+ failed=false;begin perform public.quiz_api('tasting_submit',jsonb_build_object('id',run1,'answers',answers,'ratings',jsonb_build_object(sid,4)));exception when raise_exception then failed=true;end;assert failed,'Out-of-range combined rating accepted';
+ assert public.quiz_api('tasting_state',jsonb_build_object('id',run1))->'entry'->>'submittedAt' is null,'Invalid rating stored answers';
+ failed=false;begin perform public.quiz_api('tasting_submit',jsonb_build_object('id',run1,'answers',jsonb_build_array(answers->0||'{"notes":"private"}'),'ratings',jsonb_build_object(sid,3)));exception when raise_exception then failed=true;end;assert failed,'Invalid answers accepted';
+ assert public.quiz_api('tasting_state',jsonb_build_object('id',run1))->>'ratedAt' is null,'Invalid answers stored ratings';
+ receipt=public.quiz_api('tasting_submit',jsonb_build_object('id',run1,'answers',answers,'ratings',jsonb_build_object(sid,3)));
+ r=public.quiz_api('tasting_state',jsonb_build_object('id',run1));assert r->'myRatings'->>sid='3' and r->>'ratedAt'=receipt->>'submittedAt','Ratings and guesses not atomic';
+ r=public.quiz_api('tasting_submit',jsonb_build_object('id',run1,'answers','[]'::jsonb,'ratings',jsonb_build_object(sid,-3)));assert r->>'duplicate'='true' and r->>'submittedAt'=receipt->>'submittedAt','Retry changed receipt';
+ assert public.quiz_api('tasting_state',jsonb_build_object('id',run1))->'myRatings'->>sid='3','Retry changed votes';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',h)::text,true);
+ perform public.quiz_api('tasting_setup_delete',jsonb_build_object('id',setup_id));
+ r=public.quiz_api('library','{}');assert jsonb_array_length(r->'tastings')=0 and jsonb_array_length(r->'tastingRuns')=2,'Deleting setup deleted hosted runs';
+ assert public.quiz_api('tasting_state',jsonb_build_object('id',run1))->>'submittedCount'='1','Deleting setup lost entries';
+ perform public.quiz_api('tasting_action',jsonb_build_object('id',run1,'command','close'));perform public.quiz_api('tasting_action',jsonb_build_object('id',run1,'command','reveal'));
+ token=public.quiz_api('share_results',jsonb_build_object('id',run1,'type','tasting'))->>'token';assert public.event_results(token::uuid)->>'title'='Reusable tasting','Published report missing';
+ perform public.quiz_api('delete_hosted_event',jsonb_build_object('id',run1,'type','tasting'));
+ assert jsonb_array_length(public.quiz_api('library','{}')->'tastingRuns')=1,'Deleted run still in library';
+ failed=false;begin perform public.quiz_api('tasting_state',jsonb_build_object('id',run1));exception when raise_exception then failed=true;end;assert failed,'Deleted run still opens';
+ failed=false;begin perform public.quiz_api('share_results',jsonb_build_object('id',run1,'type','tasting'));exception when insufficient_privilege then failed=true;end;assert failed,'Deleted run report can be recreated';
+ failed=false;begin perform public.event_results(token::uuid);exception when raise_exception then failed=true;end;assert failed,'Deleted report still available';
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',player)::text,true);
+ failed=false;begin perform public.quiz_api('tasting_info',jsonb_build_object('code',run_code));exception when raise_exception then failed=true;end;assert failed,'Deleted tasting join info works';
+ failed=false;begin perform public.quiz_api('tasting_pulse',jsonb_build_object('id',run1));exception when raise_exception then failed=true;end;assert failed,'Deleted tasting pulse works';
+ failed=false;begin perform public.quiz_api('tasting_submit',jsonb_build_object('id',run1,'answers',answers));exception when raise_exception then failed=true;end;assert failed,'Deleted tasting accepts retries';
+ execute 'reset role';
+ insert into quiz_private.sessions(id,owner_id,title,code,mode,deck,status) values('00000000-0000-4000-8000-000000009900',h::uuid,'Delete quiz','999AAA','solo','{"slides":[]}','finished');
+ execute 'set local role authenticated';perform set_config('request.jwt.claims',jsonb_build_object('sub',h)::text,true);
+ token=public.quiz_api('share_results','{"id":"00000000-0000-4000-8000-000000009900","type":"quiz"}')->>'token';
+ perform public.quiz_api('delete_hosted_event','{"id":"00000000-0000-4000-8000-000000009900","type":"quiz"}');
+ assert not quiz_private.can_watch('quiz:00000000-0000-4000-8000-000000009900'),'Deleted quiz realtime can reconnect';
+ assert not quiz_private.can_read_team_media('00000000-0000-4000-8000-000000009900/anything/avatar.webp'),'Deleted team media accessible';
+ failed=false;begin perform public.quiz_api('state','{"id":"00000000-0000-4000-8000-000000009900"}');exception when raise_exception then failed=true;end;assert failed,'Deleted quiz state works';
+ failed=false;begin perform public.quiz_api('join','{"code":"999AAA"}');exception when raise_exception then failed=true;end;assert failed,'Deleted quiz join works';
+ failed=false;begin perform public.event_results(token::uuid);exception when raise_exception then failed=true;end;assert failed,'Deleted quiz report works';
+ raise notice 'Lifecycle checks passed: reusable setups, frozen runs, ownership, conflicts, combined atomic ratings, retries and archived access/report invalidation.';
+end;$$;
+rollback;

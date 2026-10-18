@@ -1,4 +1,4 @@
-import { TastingDisplay } from "@/components/tasting-display";
+import { TastingDisplay } from "@/components/tastings/tasting-display";
 export default async function Page({
   params,
 }: {

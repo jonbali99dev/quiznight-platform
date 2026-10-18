@@ -46,6 +46,7 @@ export const coffeeSchema = z.object({
   country: z.string().regex(/^\d{3}$/),
   continent: z.enum(continents),
   process: z.enum(processes),
+  processingDescription: z.string().max(400).optional(),
   fermentation: z.enum(fermentations),
   altitude: z.number().int().min(0).max(6000),
   varietal: z.string().max(240),
@@ -189,6 +190,18 @@ export type TastingEvent = TastingSummary & {
   config: TastingConfig;
   revision: number;
 };
+export type TastingSetup = {
+  id: string;
+  title: string;
+  mode?: TastingConfig["mode"];
+  config: TastingConfig;
+  revision: number;
+  created_at: string;
+  updated_at: string;
+};
+export type TastingSetupSummary = Omit<TastingSetup, "config"> & {
+  mode: TastingConfig["mode"];
+};
 export type TastingStanding = Standing & {
   submittedAt: string;
   elapsedMs: number;
@@ -200,6 +213,7 @@ export type PublicTastingCoffee = Pick<
   | "roaster"
   | "origin"
   | "process"
+  | "processingDescription"
   | "fermentation"
   | "varietal"
   | "notes"
@@ -249,6 +263,7 @@ export type TastingState = {
   }[];
   displayToken?: string;
   owner?: boolean;
+  setupId?: string | null;
   ratedAt?: string | null;
   myRatings?: Record<string, number>;
   summary?: TastingResults;
@@ -354,6 +369,7 @@ export function publicTastingConfig(
                 roaster,
                 origin,
                 process,
+                processingDescription,
                 fermentation,
                 varietal,
                 notes,
@@ -365,6 +381,7 @@ export function publicTastingConfig(
                 roaster,
                 origin,
                 process,
+                processingDescription,
                 fermentation,
                 varietal,
                 notes,
