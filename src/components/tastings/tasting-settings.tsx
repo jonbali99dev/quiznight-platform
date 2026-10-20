@@ -31,8 +31,16 @@ export function TastingSettings({
   const questions = questionSet(config),
     [editing, setEditing] = useState<string | null>(null),
     q = questions.find((q) => q.id === editing);
-  const patch = (p: Partial<TastingConfig>) =>
-    onChange({ ...config, questions, ...p });
+  const patch = (p: Partial<TastingConfig>) => {
+    const next = { ...config, questions, ...p };
+    if (next.eventAnswerKeys)
+      next.eventAnswerKeys = Object.fromEntries(
+        Object.entries(next.eventAnswerKeys).filter(([id]) =>
+          next.questions.some((q) => q.id === id && q.scope === "event"),
+        ),
+      );
+    onChange(next);
+  };
   const changeQuestion = (id: string, p: Partial<TastingQuestion>) =>
     patch({
       questions: questions.map((q) => (q.id === id ? { ...q, ...p } : q)),
@@ -144,7 +152,7 @@ export function TastingSettings({
           {config.mode === "identify" ? (
             <>
               <div className="question-rows">
-                {questions.map((q) => (
+                {questions.map((q, index) => (
                   <div className="question-setting-row" key={q.id}>
                     <label className="inline-check">
                       <input
@@ -177,6 +185,32 @@ export function TastingSettings({
                     >
                       Options & answers
                     </button>
+                    {[-1, 1].map((direction) => (
+                      <button
+                        type="button"
+                        className="icon-button"
+                        key={direction}
+                        aria-label={`Move question ${q.label} ${direction < 0 ? "earlier" : "later"}`}
+                        disabled={
+                          index + direction < 0 ||
+                          index + direction >= questions.length
+                        }
+                        onClick={() => {
+                          const reordered = [...questions];
+                          [reordered[index], reordered[index + direction]] = [
+                            reordered[index + direction],
+                            reordered[index],
+                          ];
+                          patch({ questions: reordered });
+                        }}
+                      >
+                        {direction < 0 ? (
+                          <ArrowUp size={14} />
+                        ) : (
+                          <ArrowDown size={14} />
+                        )}
+                      </button>
+                    ))}
                     {q.kind === "custom" && (
                       <button
                         className="icon-button"
@@ -377,6 +411,7 @@ export function TastingSettings({
                     .filter(
                       (q) =>
                         q.enabled &&
+                        q.scope !== "event" &&
                         (!q.sampleIds ||
                           config.samples.some(
                             (s) =>
@@ -459,27 +494,25 @@ export function TastingSettings({
                           </select>
                         </label>
                       ) : q.kind === "custom" ? (
-                        <label className="attribute-row" key={q.id}>
-                          Correct: {q.label}
-                          <select
-                            value={c.answers?.[q.id] || ""}
-                            onChange={(e) =>
-                              changeCoffee(c.id, {
-                                answers: {
-                                  ...c.answers,
-                                  [q.id]: e.target.value,
-                                },
-                              })
-                            }
-                          >
-                            <option value="">Choose answer</option>
+                        <fieldset className="tasting-question" key={q.id}>
+                          <legend>Correct: {q.label}</legend>
+                          <div>
                             {q.options.map((o) => (
-                              <option key={o.id} value={o.id}>
+                              <label key={o.id}>
+                                <input
+                                  type="checkbox"
+                                  checked={c.answers?.[q.id] === o.id}
+                                  onChange={() =>
+                                    changeCoffee(c.id, {
+                                      answers: { ...c.answers, [q.id]: o.id },
+                                    })
+                                  }
+                                />
                                 {o.label}
-                              </option>
+                              </label>
                             ))}
-                          </select>
-                        </label>
+                          </div>
+                        </fieldset>
                       ) : null,
                     )}
                 <label className="attribute-row">
@@ -503,6 +536,11 @@ export function TastingSettings({
                     samples: config.samples.filter((s) => s.coffeeId !== c.id),
                     questions: questions.map((q) => ({
                       ...q,
+                      ...(config.samples.some(
+                        (s) => s.coffeeId === c.id && s.id === q.afterSample,
+                      )
+                        ? { afterSample: "end" as const }
+                        : {}),
                       ...(q.sampleIds
                         ? {
                             sampleIds: q.sampleIds.filter(
@@ -711,100 +749,118 @@ export function TastingSettings({
                   </label>
                 ))}
               </div>
-            ) : (
-              <div className="stack">
-                {q.options.map((o, i) => (
-                  <label className="attribute-row" key={o.id}>
-                    Choice {i + 1}
-                    <input
-                      maxLength={120}
-                      value={o.label}
-                      onChange={(e) =>
-                        changeQuestion(q.id, {
-                          options: q.options.map((item) =>
-                            item.id === o.id
-                              ? { ...item, label: e.target.value }
-                              : item,
-                          ),
-                        })
-                      }
-                    />
-                    {q.kind === "custom" && q.options.length > 2 && (
-                      <button
-                        className="icon-button"
-                        aria-label={`Remove choice ${i + 1}`}
-                        onClick={() =>
-                          changeQuestion(q.id, {
-                            options: q.options.filter(
-                              (item) => item.id !== o.id,
-                            ),
-                          })
-                        }
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                  </label>
-                ))}
-                {q.kind === "custom" && (
-                  <button
-                    className="button secondary"
-                    disabled={q.options.length >= 12}
-                    onClick={() =>
-                      changeQuestion(q.id, {
-                        options: [
-                          ...q.options,
-                          {
-                            id: crypto.randomUUID(),
-                            label: `Option ${q.options.length + 1}`,
+            ) : null}
+            {q.kind === "custom" && (
+              <label>
+                Question placement
+                <select
+                  value={q.scope || "sample"}
+                  onChange={(e) =>
+                    changeQuestion(
+                      q.id,
+                      e.target.value === "event"
+                        ? {
+                            scope: "event",
+                            sampleIds: undefined,
+                            blockTitle: q.blockTitle || "Bonus questions",
+                            afterSample: q.afterSample || "end",
+                          }
+                        : {
+                            scope: "sample",
+                            blockTitle: undefined,
+                            afterSample: undefined,
                           },
-                        ],
-                      })
+                    )
+                  }
+                >
+                  <option value="sample">Within selected coffee samples</option>
+                  <option value="event">Separate block · answer once</option>
+                </select>
+              </label>
+            )}
+            {q.scope === "event" ? (
+              <div className="attribute-row">
+                <label>
+                  Block title
+                  <input
+                    maxLength={80}
+                    value={q.blockTitle || ""}
+                    onChange={(e) =>
+                      changeQuestion(q.id, { blockTitle: e.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  Block position
+                  <select
+                    value={q.afterSample || "end"}
+                    onChange={(e) =>
+                      changeQuestion(q.id, { afterSample: e.target.value })
                     }
                   >
-                    Add choice
-                  </button>
+                    <option value="start">Before coffees</option>
+                    {config.samples.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        After sample {s.label}
+                      </option>
+                    ))}
+                    <option value="end">After all coffees</option>
+                  </select>
+                </label>
+                <p className="small muted">
+                  Questions with the same block title and position appear
+                  together.
+                </p>
+              </div>
+            ) : (
+              <>
+                <label className="inline-check">
+                  <input
+                    type="checkbox"
+                    checked={!q.sampleIds}
+                    onChange={(e) =>
+                      changeQuestion(q.id, {
+                        sampleIds: e.target.checked
+                          ? undefined
+                          : config.samples.map((s) => s.id),
+                      })
+                    }
+                  />
+                  Ask for every sample
+                </label>
+                {q.sampleIds && (
+                  <div className="attribute-row">
+                    {config.samples.map((s) => (
+                      <label className="inline-check" key={s.id}>
+                        <input
+                          type="checkbox"
+                          checked={q.sampleIds!.includes(s.id)}
+                          onChange={(e) =>
+                            changeQuestion(q.id, {
+                              sampleIds: e.target.checked
+                                ? [...q.sampleIds!, s.id]
+                                : q.sampleIds!.filter((id) => id !== s.id),
+                            })
+                          }
+                        />
+                        {s.label}
+                      </label>
+                    ))}
+                  </div>
                 )}
-              </div>
-            )}
-            <label className="inline-check">
-              <input
-                type="checkbox"
-                checked={!q.sampleIds}
-                onChange={(e) =>
-                  changeQuestion(q.id, {
-                    sampleIds: e.target.checked
-                      ? undefined
-                      : config.samples.map((s) => s.id),
-                  })
-                }
-              />
-              Ask for every sample
-            </label>
-            {q.sampleIds && (
-              <div className="attribute-row">
-                {config.samples.map((s) => (
-                  <label className="inline-check" key={s.id}>
-                    <input
-                      type="checkbox"
-                      checked={q.sampleIds!.includes(s.id)}
-                      onChange={(e) =>
-                        changeQuestion(q.id, {
-                          sampleIds: e.target.checked
-                            ? [...q.sampleIds!, s.id]
-                            : q.sampleIds!.filter((id) => id !== s.id),
-                        })
-                      }
-                    />
-                    {s.label}
-                  </label>
-                ))}
-              </div>
+              </>
             )}
             <QuestionAnswerKey
+              key={q.id}
               config={config}
               question={q}
               onChange={changeCoffee}
+              onQuestion={(value) => changeQuestion(q.id, value)}
+              onEventKey={(value) =>
+                patch({
+                  eventAnswerKeys: { ...config.eventAnswerKeys, [q.id]: value },
+                })
+              }
             />
             <button className="button primary" onClick={() => setEditing(null)}>
               Done

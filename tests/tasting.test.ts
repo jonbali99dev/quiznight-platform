@@ -131,3 +131,80 @@ describe("extended tasting settings", () => {
     ).toBe(4);
   });
 });
+
+describe("event question blocks", () => {
+  function eventConfig() {
+    const c = newTastingConfig();
+    c.questions = [
+      ...questionSet(c).map((q) => ({ ...q, enabled: q.kind === "process" })),
+      {
+        id: "bonus",
+        kind: "custom" as const,
+        label: "Bonus",
+        scope: "event" as const,
+        blockTitle: "Bonus questions",
+        afterSample: c.samples[0].id,
+        enabled: true,
+        points: 7,
+        input: "buttons" as const,
+        options: [
+          { id: "yes", label: "Yes" },
+          { id: "no", label: "No" },
+        ],
+      },
+    ];
+    c.eventAnswerKeys = { bonus: "yes" };
+    return c;
+  }
+  it("scores the bonus once and keeps sample accuracy independent", () => {
+    const c = eventConfig();
+    const answers = c.samples.map((s) => ({
+      sampleId: s.id,
+      responses: {
+        process: c.coffees.find((coffee) => coffee.id === s.coffeeId)!.process,
+      },
+    }));
+    expect(tastingScore(c, answers)).toBe(3);
+    expect(
+      tastingScore(c, [
+        ...answers,
+        { sampleId: "event", responses: { bonus: "yes" } },
+      ]),
+    ).toBe(10);
+    expect(
+      tastingScore(c, [
+        ...answers,
+        { sampleId: "event", responses: { bonus: "no" } },
+      ]),
+    ).toBe(3);
+    expect(tastingConfigSchema.safeParse(c).success).toBe(true);
+  });
+  it("never publishes the event answer key and counts missing bonus answers once", () => {
+    const c = eventConfig(),
+      p = publicTastingConfig(c);
+    expect(p).not.toHaveProperty("eventAnswerKeys");
+    expect(submissionWarnings(p, []).missing).toBe(4);
+    expect(
+      submissionWarnings(p, [{ sampleId: "event", responses: { bonus: "no" } }])
+        .missing,
+    ).toBe(3);
+  });
+  it("rejects missing keys, per-coffee attributes in event scope and stale positions", () => {
+    const c = eventConfig();
+    expect(
+      tastingConfigSchema.safeParse({ ...c, eventAnswerKeys: {} }).success,
+    ).toBe(false);
+    const q = c.questions!.at(-1)!;
+    for (const change of [
+      { kind: "process" },
+      { sampleIds: [c.samples[0].id] },
+      { afterSample: crypto.randomUUID() },
+    ])
+      expect(
+        tastingConfigSchema.safeParse({
+          ...c,
+          questions: [{ ...q, ...change }],
+        }).success,
+      ).toBe(false);
+  });
+});

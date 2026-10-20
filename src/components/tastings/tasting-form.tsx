@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { BookOpen, Check, ChevronDown } from "lucide-react";
 import { api } from "@/lib/supabase";
 import {
@@ -16,6 +16,10 @@ import {
   sampleQuestions,
   questionAnswer,
   fermentationLabels,
+  eventQuestions,
+  eventResponseId,
+  questionBlocks,
+  type TastingQuestion,
 } from "@/lib/tasting-questions";
 import { RatingsProvider, RatingControls, useRatings } from "./tasting-ratings";
 export function TastingClock({
@@ -335,6 +339,91 @@ function TastingAnswers({
         : [...current, { sampleId, [field]: value }];
     });
   }
+  function renderQuestion(
+    q: TastingQuestion,
+    sampleId: string,
+    threshold?: number,
+  ) {
+    const answer = actualAnswers.find((a) => a.sampleId === sampleId);
+    const options = q.options.map((o) => ({
+      ...o,
+      label:
+        q.kind === "altitude"
+          ? `${o.label} ${(threshold ?? config.fields.altitudeThreshold).toLocaleString()} m`
+          : o.label,
+    }));
+    const value = questionAnswer(q, answer) || "";
+    const change = (value: string) => {
+      if (config.questions)
+        setAnswers((current) => {
+          const old = current.find((a) => a.sampleId === sampleId);
+          const next = {
+            ...old,
+            sampleId,
+            responses: { ...old?.responses, [q.id]: value },
+          };
+          return old
+            ? current.map((a) => (a.sampleId === sampleId ? next : a))
+            : [...current, next];
+        });
+      else
+        update(
+          sampleId,
+          q.kind === "country" || q.kind === "continent"
+            ? "origin"
+            : (q.kind as keyof TastingAnswer),
+          value,
+        );
+    };
+    const correct =
+      q.scope === "event" && state.status === "revealed"
+        ? q.options.find((o) => o.id === state.eventAnswerKeys?.[q.id])
+        : undefined;
+    return (
+      <div className="tasting-question-field" key={q.id}>
+        {q.input === "select" ? (
+          <label className="tasting-origin">
+            {q.label}
+            <select
+              value={value}
+              disabled={!open || busy}
+              onChange={(e) => change(e.target.value)}
+            >
+              <option value="">Choose an answer</option>
+              {options.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <RadioAnswers
+            legend={q.label}
+            values={options}
+            value={value}
+            disabled={!open || busy}
+            onChange={change}
+          />
+        )}
+        {correct && <p className="sample-reveal">Correct: {correct.label}</p>}
+      </div>
+    );
+  }
+  function renderBlocks(afterSample: string) {
+    return questionBlocks(config)
+      .filter((b) => b.afterSample === afterSample)
+      .map((block) => (
+        <section
+          className="tasting-sample tasting-bonus"
+          key={`${afterSample}:${block.title}`}
+          aria-label={block.title}
+        >
+          <h2>{block.title}</h2>
+          {block.questions.map((q) => renderQuestion(q, eventResponseId))}
+        </section>
+      ));
+  }
   async function submit() {
     if (sending.current || !open || !rating.ready) return;
     sending.current = true;
@@ -364,6 +453,19 @@ function TastingAnswers({
                 altitude: a?.altitude || "",
               };
       });
+      if (eventQuestions(config).length)
+        payload.push({
+          sampleId: eventResponseId,
+          responses: Object.fromEntries(
+            eventQuestions(config).map((q) => [
+              q.id,
+              questionAnswer(
+                q,
+                answers.find((a) => a.sampleId === eventResponseId),
+              ) || "",
+            ]),
+          ),
+        });
       if (previewSubmit) await previewSubmit(payload);
       else
         await api(
@@ -464,133 +566,79 @@ function TastingAnswers({
         </button>
       )}
       <div className="tasting-sample-list">
+        {renderBlocks("start")}
         {config.samples.map((sample) => {
           const a = actualAnswers.find((a) => a.sampleId === sample.id),
             reveal = state.reveal?.find((r) => r.sampleId === sample.id);
           return (
-            <section className="tasting-sample" key={sample.id}>
-              <RatingControls id={sample.id} label={sample.label} />
-              <h2>
-                <span aria-hidden="true">{sample.label}</span>Sample{" "}
-                {sample.label}
-              </h2>
-              {config.mode === "match" ? (
-                <>
-                  <CoffeeChoice
-                    sample={sample.label}
-                    details={config.choiceDetails}
-                    selected={a?.coffeeId}
-                    coffees={config.coffees}
-                    disabled={!open || busy}
-                    onChange={(id) => update(sample.id, "coffeeId", id)}
-                  />
-                  <textarea
-                    rows={3}
-                    maxLength={2000}
-                    value={notes[sample.id] || ""}
-                    placeholder="Personal notes"
-                    aria-label={`Personal notes for sample ${sample.label}`}
-                    onChange={(e) =>
-                      setNotes((n) => ({ ...n, [sample.id]: e.target.value }))
-                    }
-                  />
-                </>
-              ) : (
-                <>
-                  {sampleQuestions(config, sample.id).map((q) => {
-                    const options = q.options.map((o) => ({
-                      ...o,
-                      label:
-                        q.kind === "altitude"
-                          ? `${o.label} ${(sample.altitudeThreshold ?? config.fields.altitudeThreshold).toLocaleString()} m`
-                          : o.label,
-                    }));
-                    const value = questionAnswer(q, a) || "";
-                    const change = (value: string) => {
-                      if (config.questions)
-                        setAnswers((current) => {
-                          const old = current.find(
-                            (a) => a.sampleId === sample.id,
-                          );
-                          const next = {
-                            ...old,
-                            sampleId: sample.id,
-                            responses: { ...old?.responses, [q.id]: value },
-                          };
-                          return old
-                            ? current.map((item) =>
-                                item.sampleId === sample.id ? next : item,
-                              )
-                            : [...current, next];
-                        });
-                      else
-                        update(
-                          sample.id,
-                          q.kind === "country" || q.kind === "continent"
-                            ? "origin"
-                            : (q.kind as keyof TastingAnswer),
-                          value,
-                        );
-                    };
-                    return q.input === "select" ? (
-                      <label className="tasting-origin" key={q.id}>
-                        {q.label}
-                        <select
-                          value={value}
-                          disabled={!open || busy}
-                          onChange={(e) => change(e.target.value)}
-                        >
-                          <option value="">Choose an answer</option>
-                          {options.map((o) => (
-                            <option key={o.id} value={o.id}>
-                              {o.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    ) : (
-                      <RadioAnswers
-                        key={q.id}
-                        legend={q.label}
-                        values={options}
-                        value={value}
-                        disabled={!open || busy}
-                        onChange={change}
-                      />
-                    );
-                  })}
-                </>
-              )}
-              {reveal && (
-                <div className="sample-reveal">
-                  <strong>
-                    {reveal.coffee.roaster} · {reveal.coffee.name}
-                  </strong>
-                  <p>
-                    {reveal.coffee.origin} · {reveal.coffee.process} ·{" "}
-                    {reveal.coffee.fermentation === "advanced"
-                      ? fermentationLabels.advanced
-                      : fermentationLabels.traditional}
-                  </p>
-                  {config.fields.origin !== "none" && (
+            <Fragment key={sample.id}>
+              <section className="tasting-sample">
+                <RatingControls id={sample.id} label={sample.label} />
+                <h2>
+                  <span aria-hidden="true">{sample.label}</span>Sample{" "}
+                  {sample.label}
+                </h2>
+                {config.mode === "match" ? (
+                  <>
+                    <CoffeeChoice
+                      sample={sample.label}
+                      details={config.choiceDetails}
+                      selected={a?.coffeeId}
+                      coffees={config.coffees}
+                      disabled={!open || busy}
+                      onChange={(id) => update(sample.id, "coffeeId", id)}
+                    />
+                    <textarea
+                      rows={3}
+                      maxLength={2000}
+                      value={notes[sample.id] || ""}
+                      placeholder="Personal notes"
+                      aria-label={`Personal notes for sample ${sample.label}`}
+                      onChange={(e) =>
+                        setNotes((n) => ({ ...n, [sample.id]: e.target.value }))
+                      }
+                    />
+                  </>
+                ) : (
+                  <>
+                    {sampleQuestions(config, sample.id).map((q) =>
+                      renderQuestion(q, sample.id, sample.altitudeThreshold),
+                    )}
+                  </>
+                )}
+                {reveal && (
+                  <div className="sample-reveal">
+                    <strong>
+                      {reveal.coffee.roaster} · {reveal.coffee.name}
+                    </strong>
                     <p>
-                      {config.fields.origin === "continent"
-                        ? reveal.continent
-                        : countryOptions.find((c) => c.id === reveal.country)
-                            ?.name}
+                      {reveal.coffee.origin} · {reveal.coffee.process} ·{" "}
+                      {reveal.coffee.fermentation === "advanced"
+                        ? fermentationLabels.advanced
+                        : fermentationLabels.traditional}
                     </p>
-                  )}
-                  {config.fields.altitude && (
-                    <p>
-                      {reveal.altitude === "higher" ? "At least" : "Below"}{" "}
-                      {config.fields.altitudeThreshold.toLocaleString()} m
-                    </p>
-                  )}
-                </div>
-              )}
-            </section>
+                    {config.fields.origin !== "none" && (
+                      <p>
+                        {config.fields.origin === "continent"
+                          ? reveal.continent
+                          : countryOptions.find((c) => c.id === reveal.country)
+                              ?.name}
+                      </p>
+                    )}
+                    {config.fields.altitude && (
+                      <p>
+                        {reveal.altitude === "higher" ? "At least" : "Below"}{" "}
+                        {config.fields.altitudeThreshold.toLocaleString()} m
+                      </p>
+                    )}
+                  </div>
+                )}
+              </section>
+              {renderBlocks(sample.id)}
+            </Fragment>
           );
         })}
+        {renderBlocks("end")}
       </div>
       {open && (
         <div className="tasting-submit">
