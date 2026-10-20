@@ -82,6 +82,11 @@ export const questionSchema = z.object({
     )
     .max(60),
   sampleIds: z.array(z.string().uuid()).max(30).optional(),
+  scope: z.enum(["sample", "event"]).optional(),
+  blockTitle: z.string().trim().min(1).max(80).optional(),
+  afterSample: z
+    .union([z.enum(["start", "end"]), z.string().uuid()])
+    .optional(),
 });
 export type TastingQuestion = z.infer<typeof questionSchema>;
 export const fermentationLabels = {
@@ -170,8 +175,39 @@ export function sampleQuestions(
   sampleId: string,
 ) {
   return questionSet(config).filter(
-    (q) => q.enabled && (!q.sampleIds || q.sampleIds.includes(sampleId)),
+    (q) =>
+      q.enabled &&
+      q.scope !== "event" &&
+      (!q.sampleIds || q.sampleIds.includes(sampleId)),
   );
+}
+// Reserved answer group in the existing atomic form submission; never a coffee ID.
+export const eventResponseId = "event";
+export function eventQuestions(config: PublicTastingConfig | TastingConfig) {
+  return config.mode === "identify"
+    ? questionSet(config).filter((q) => q.enabled && q.scope === "event")
+    : [];
+}
+export function questionBlocks(config: PublicTastingConfig | TastingConfig) {
+  const blocks: {
+    title: string;
+    afterSample: string;
+    questions: TastingQuestion[];
+  }[] = [];
+  for (const q of eventQuestions(config)) {
+    const title = q.blockTitle || "Bonus questions";
+    const afterSample =
+      q.afterSample === "start" ||
+      config.samples.some((s) => s.id === q.afterSample)
+        ? q.afterSample!
+        : "end";
+    const block = blocks.find(
+      (b) => b.title === title && b.afterSample === afterSample,
+    );
+    if (block) block.questions.push(q);
+    else blocks.push({ title, afterSample, questions: [q] });
+  }
+  return blocks;
 }
 export function questionAnswer(q: TastingQuestion, answer?: TastingAnswer) {
   return (

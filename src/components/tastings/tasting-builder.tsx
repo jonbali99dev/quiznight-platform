@@ -184,7 +184,10 @@ export function TastingBuilder({ id }: { id?: string }) {
       )}
       {preview && previewState && (
         <Modal title="Participant preview" onClose={() => setPreview(false)}>
-          <div className="tasting-phone-preview event-themed" {...eventThemeProps(previewState.config.eventTheme)}>
+          <div
+            className="tasting-phone-preview event-themed"
+            {...eventThemeProps(previewState.config.eventTheme)}
+          >
             <TastingForm
               key={previewState.id + previewState.openedAt}
               state={previewState}

@@ -23,9 +23,6 @@ function RegisteredTasting({ code }: { code: string }) {
       ) : (
         <p>Opening tasting…</p>
       )}
-      <a className="tasting-back" href="/join">
-        Join another event
-      </a>
     </main>
   );
 }

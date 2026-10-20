@@ -104,7 +104,7 @@ export function SlideView({
     fontFamily:
       (slide.font || settings?.font) === "serif"
         ? "Georgia, serif"
-        : '"DM Sans", Arial, sans-serif',
+        : '"Lato", Arial, sans-serif',
   } as CSSProperties;
   const max = Math.max(1, ...results.map((r) => r.total));
   const palette = chartPalette(settings);

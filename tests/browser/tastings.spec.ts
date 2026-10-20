@@ -800,13 +800,33 @@ test("identification question editor saves distinct answer keys beside choices a
   await dialog.getByLabel("Question label", { exact: true }).fill("Variety");
   await dialog.getByLabel("Choice 1", { exact: true }).fill("Gesha");
   await dialog.getByLabel("Choice 2", { exact: true }).fill("Bourbon");
-  const keys = dialog.getByRole("combobox", {
-    name: /Correct answer · Sample/,
+  const coffee = dialog.getByRole("combobox", {
+    name: "Answer key for",
+    exact: true,
   });
-  await expect(keys).toHaveCount(3);
-  await keys.nth(0).selectOption("choice-2");
-  await keys.nth(1).selectOption("choice-1");
-  await keys.nth(2).selectOption("choice-2");
+  const coffeeIds = await coffee
+    .locator("option")
+    .evaluateAll((options) =>
+      options.map((o) => (o as HTMLOptionElement).value),
+    );
+  expect(coffeeIds).toHaveLength(3);
+  await dialog
+    .getByRole("checkbox", { name: "Correct answer: Bourbon", exact: true })
+    .check();
+  await expect(
+    dialog.getByRole("checkbox", {
+      name: "Correct answer: Gesha",
+      exact: true,
+    }),
+  ).not.toBeChecked();
+  await coffee.selectOption(coffeeIds[1]);
+  await dialog
+    .getByRole("checkbox", { name: "Correct answer: Gesha", exact: true })
+    .check();
+  await coffee.selectOption(coffeeIds[2]);
+  await dialog
+    .getByRole("checkbox", { name: "Correct answer: Bourbon", exact: true })
+    .check();
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await page
     .getByRole("button", { name: "Preview phone", exact: true })
@@ -980,5 +1000,177 @@ test("tasting presentation orders stacked accuracy and net favourites with share
     page.getByText("Highest score wins · earliest submission breaks ties", {
       exact: true,
     }),
+  ).toBeVisible();
+});
+
+test("builder puts a once-only bonus block after a chosen sample and saves its private ticked key", async ({
+  page,
+}) => {
+  await identity(page, "host", false);
+  let saved: any;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "tasting_setup_save") {
+      saved = payload.event;
+      return r.fulfill({ json: { ...saved, revision: 1 } });
+    }
+    return r.fulfill({ json: { decks: [], sessions: [], tastings: [] } });
+  });
+  await page.goto("/tastings/new?mode=identify");
+  await page
+    .getByRole("button", { name: "Add multiple-choice question", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByLabel("Question label", { exact: true })
+    .fill("What is a coffee cherry?");
+  await dialog
+    .getByRole("combobox", { name: "Question placement", exact: true })
+    .selectOption("event");
+  await dialog
+    .getByLabel("Block title", { exact: true })
+    .fill("Bonus questions");
+  await dialog
+    .getByRole("combobox", { name: "Block position", exact: true })
+    .selectOption({ label: "After sample A" });
+  await dialog.getByLabel("Choice 1", { exact: true }).fill("A fruit");
+  await dialog.getByLabel("Choice 2", { exact: true }).fill("A leaf");
+  await dialog
+    .getByRole("checkbox", { name: "Correct answer: A fruit", exact: true })
+    .check();
+  await expect(
+    dialog.getByRole("combobox", { name: "Answer key for", exact: true }),
+  ).toHaveCount(0);
+  await page.screenshot({
+    path: "test-results/bonus-question-editor.png",
+    fullPage: true,
+  });
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Preview phone", exact: true })
+    .click();
+  const preview = page.locator(".tasting-phone-preview");
+  await expect(preview.locator(".tasting-sample > h2")).toHaveText([
+    "Sample A",
+    "Bonus questions",
+    "Sample B",
+    "Sample C",
+  ]);
+  await expect(
+    preview.getByRole("radio", { name: "A fruit", exact: true }),
+  ).toHaveCount(1);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Save tasting", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  const q = saved.config.questions.find((q: any) => q.kind === "custom");
+  expect(q).toMatchObject({
+    scope: "event",
+    blockTitle: "Bonus questions",
+    afterSample: saved.config.samples[0].id,
+  });
+  expect(q.sampleIds).toBeUndefined();
+  expect(saved.config.eventAnswerKeys[q.id]).toBe("choice-1");
+});
+
+test("Halloween phone shows readable point bubbles, preserves one bonus answer and reveals it only with results", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await identity(page, "player");
+  const current = state("identify");
+  current.hostConfig!.eventTheme = "halloween";
+  current.hostConfig!.ratings = true;
+  current.hostConfig!.questions = [
+    {
+      id: "bonus",
+      kind: "custom",
+      label: "Coffee fruit?",
+      scope: "event",
+      blockTitle: "Bonus questions",
+      afterSample: "start",
+      enabled: true,
+      points: 7,
+      input: "buttons",
+      options: [
+        { id: "fruit", label: "A fruit" },
+        { id: "leaf", label: "A leaf" },
+      ],
+    },
+  ];
+  current.hostConfig!.eventAnswerKeys = { bonus: "fruit" };
+  current.config = publicTastingConfig(current.hostConfig!);
+  let payload: any;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const req = r.request().postDataJSON();
+    if (req.action === "tasting_submit") {
+      payload = req.payload;
+      current.entry = {
+        ...current.entry!,
+        answers: payload.answers,
+        submittedAt: new Date().toISOString(),
+      };
+      current.submittedCount = 1;
+      return r.fulfill({ json: { accepted: true } });
+    }
+    return r.fulfill({ json: current });
+  });
+  await page.goto("/join?code=T12345");
+  await expect(page.locator("body")).toHaveCSS("font-family", /Lato/);
+  await expect(page.locator(".tasting-event-heading h1")).toHaveCSS(
+    "font-family",
+    /Creepster/,
+  );
+  await expect(
+    page.getByRole("link", { name: "Join another event", exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Upvote sample A", exact: true })
+    .click();
+  await expect(page.locator(".rating-feedback span")).toHaveCSS(
+    "color",
+    "rgb(16, 16, 20)",
+  );
+  await expect(page.locator(".rating-feedback span")).toHaveCSS(
+    "background-color",
+    "rgb(255, 243, 230)",
+  );
+  await expect(page.locator(".tasting-sample").first()).toHaveCSS(
+    "background-image",
+    /web-left\.svg/,
+  );
+  await page.getByRole("radio", { name: "A fruit", exact: true }).check();
+  await expect(page.getByText("Correct: A fruit", { exact: true })).toHaveCount(
+    0,
+  );
+  await page.screenshot({
+    path: "test-results/halloween-bonus-phone.png",
+    fullPage: true,
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("radio", { name: "A fruit", exact: true }),
+  ).toBeChecked();
+  await page
+    .getByRole("button", { name: "Review & submit", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Submit final answers", exact: true })
+    .click();
+  await expect(
+    page.getByText("Submission received", { exact: true }),
+  ).toBeVisible();
+  expect(payload.answers.filter((a: any) => a.sampleId === "event")).toEqual([
+    { sampleId: "event", responses: { bonus: "fruit" } },
+  ]);
+  expect(
+    payload.answers
+      .filter((a: any) => a.sampleId !== "event")
+      .every((a: any) => !("bonus" in (a.responses || {}))),
+  ).toBe(true);
+  current.status = "revealed";
+  current.eventAnswerKeys = { bonus: "fruit" };
+  await page.reload();
+  await expect(
+    page.getByText("Correct: A fruit", { exact: true }),
   ).toBeVisible();
 });

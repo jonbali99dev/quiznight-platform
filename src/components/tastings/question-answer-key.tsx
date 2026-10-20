@@ -1,13 +1,21 @@
+"use client";
+import { useState } from "react";
+import { Trash2 } from "lucide-react";
 import type { Coffee, TastingConfig } from "@/lib/tasting";
 import { correctAnswer, type TastingQuestion } from "@/lib/tasting-questions";
+
 export function QuestionAnswerKey({
   config,
   question,
   onChange,
+  onQuestion,
+  onEventKey,
 }: {
   config: TastingConfig;
   question: TastingQuestion;
   onChange: (id: string, value: Partial<Coffee>) => void;
+  onQuestion: (value: Partial<TastingQuestion>) => void;
+  onEventKey: (value: string) => void;
 }) {
   const applicable = config.coffees.filter((c) =>
     config.samples.some(
@@ -16,104 +24,163 @@ export function QuestionAnswerKey({
         (!question.sampleIds || question.sampleIds.includes(s.id)),
     ),
   );
+  const [selectedCoffee, setSelectedCoffee] = useState("");
+  const coffee =
+    applicable.find((c) => c.id === selectedCoffee) || applicable[0];
+  const global = question.scope === "event";
+  const value = global
+    ? config.eventAnswerKeys?.[question.id]
+    : coffee
+      ? correctAnswer(question, coffee, config.fields.altitudeThreshold)
+      : "";
+  function choose(answer: string) {
+    if (global) return onEventKey(answer);
+    if (!coffee) return;
+    if (question.kind === "custom")
+      onChange(coffee.id, {
+        answers: { ...coffee.answers, [question.id]: answer },
+      });
+    else if (question.kind === "decaf")
+      onChange(coffee.id, { decaf: answer === "yes" });
+    else if (question.kind !== "altitude")
+      onChange(coffee.id, { [question.kind]: answer });
+  }
   return (
     <fieldset className="question-answer-key">
-      <legend>Correct answers</legend>
-      <p className="small muted">
-        Private answer key. Choose the answer for each applicable coffee.
-      </p>
-      {!applicable.length && <p>No samples selected for this question.</p>}
-      {applicable.map((coffee) => {
-        const labels = config.samples
-          .filter(
-            (s) =>
-              s.coffeeId === coffee.id &&
-              (!question.sampleIds || question.sampleIds.includes(s.id)),
-          )
-          .map((s) => s.label)
-          .join(", ");
-        const name = `Sample ${labels} · ${coffee.name}`;
-        if (question.kind === "altitude")
-          return (
-            <div key={coffee.id} className="stack">
-              <b>{name}</b>
-              <label>
-                Actual altitude (m)
-                <input
-                  type="number"
-                  min={0}
-                  max={6000}
-                  value={coffee.altitude}
-                  onChange={(e) =>
-                    onChange(coffee.id, { altitude: Number(e.target.value) })
-                  }
-                />
-              </label>
-              <label>
-                Above / below threshold (m)
-                <input
-                  type="number"
-                  min={0}
-                  max={6000}
-                  value={
-                    coffee.altitudeThreshold ?? config.fields.altitudeThreshold
-                  }
-                  onChange={(e) =>
-                    onChange(coffee.id, {
-                      altitudeThreshold: Number(e.target.value),
-                    })
-                  }
-                />
-              </label>
-              <p>
-                Correct:{" "}
-                {
-                  question.options.find(
-                    (o) =>
-                      o.id ===
-                      correctAnswer(
-                        question,
-                        coffee,
-                        config.fields.altitudeThreshold,
-                      ),
-                  )?.label
-                }
-              </p>
-            </div>
-          );
-        const value = correctAnswer(
-          question,
-          coffee,
-          config.fields.altitudeThreshold,
-        );
-        return (
-          <label className="attribute-row" key={coffee.id}>
-            Correct answer · {name}
-            <select
-              value={question.options.some((o) => o.id === value) ? value : ""}
-              onChange={(e) => {
-                const answer = e.target.value;
-                if (question.kind === "custom")
-                  onChange(coffee.id, {
-                    answers: { ...coffee.answers, [question.id]: answer },
-                  });
-                else if (question.kind === "decaf")
-                  onChange(coffee.id, { decaf: answer === "yes" });
-                else onChange(coffee.id, { [question.kind]: answer });
-              }}
-            >
-              <option value="" disabled>
-                Choose correct answer
+      <legend>Choices & correct answer</legend>
+      {!global && (
+        <label>
+          Answer key for
+          <select
+            value={coffee?.id || ""}
+            onChange={(e) => setSelectedCoffee(e.target.value)}
+          >
+            {!applicable.length && (
+              <option value="">No samples selected</option>
+            )}
+            {applicable.map((c) => (
+              <option value={c.id} key={c.id}>
+                Sample{" "}
+                {config.samples
+                  .filter(
+                    (s) =>
+                      s.coffeeId === c.id &&
+                      (!question.sampleIds ||
+                        question.sampleIds.includes(s.id)),
+                  )
+                  .map((s) => s.label)
+                  .join(", ")}{" "}
+                · {c.name}
               </option>
-              {question.options.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+            ))}
+          </select>
+        </label>
+      )}
+      <p className="small muted">
+        Tick one correct answer. The key stays private until results are
+        revealed.
+      </p>
+      {question.kind === "altitude" && coffee && (
+        <div className="attribute-row">
+          <label>
+            Actual altitude (m)
+            <input
+              type="number"
+              min={0}
+              max={6000}
+              value={coffee.altitude}
+              onChange={(e) =>
+                onChange(coffee.id, { altitude: Number(e.target.value) })
+              }
+            />
           </label>
-        );
-      })}
+          <label>
+            Above / below threshold (m)
+            <input
+              type="number"
+              min={0}
+              max={6000}
+              value={
+                coffee.altitudeThreshold ?? config.fields.altitudeThreshold
+              }
+              onChange={(e) =>
+                onChange(coffee.id, {
+                  altitudeThreshold: Number(e.target.value),
+                })
+              }
+            />
+          </label>
+          <p className="small muted">
+            The correct choice follows the altitude and threshold.
+          </p>
+        </div>
+      )}
+      {question.options.map((option, i) => (
+        <div className="question-choice-row" key={option.id}>
+          {question.kind === "country" ? (
+            <span>{option.label}</span>
+          ) : (
+            <label>
+              Choice {i + 1}
+              <input
+                maxLength={120}
+                value={option.label}
+                onChange={(e) =>
+                  onQuestion({
+                    options: question.options.map((o) =>
+                      o.id === option.id ? { ...o, label: e.target.value } : o,
+                    ),
+                  })
+                }
+              />
+            </label>
+          )}
+          <label className="inline-check">
+            <input
+              type="checkbox"
+              aria-label={`Correct answer: ${option.label}`}
+              checked={value === option.id}
+              disabled={(!global && !coffee) || question.kind === "altitude"}
+              onChange={() => choose(option.id)}
+            />
+            Correct
+          </label>
+          {question.kind === "custom" && question.options.length > 2 && (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={`Remove choice ${i + 1}`}
+              onClick={() =>
+                onQuestion({
+                  options: question.options.filter((o) => o.id !== option.id),
+                })
+              }
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
+        </div>
+      ))}
+      {question.kind === "custom" && (
+        <button
+          type="button"
+          className="button secondary"
+          disabled={question.options.length >= 12}
+          onClick={() =>
+            onQuestion({
+              options: [
+                ...question.options,
+                {
+                  id: crypto.randomUUID(),
+                  label: `Option ${question.options.length + 1}`,
+                },
+              ],
+            })
+          }
+        >
+          Add choice
+        </button>
+      )}
     </fieldset>
   );
 }

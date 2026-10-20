@@ -6,6 +6,8 @@ import {
   sampleQuestions,
   questionAnswer,
   correctAnswer,
+  eventQuestions,
+  eventResponseId,
 } from "./tasting-questions";
 export const processes = ["washed", "honey", "natural"] as const;
 export const fermentations = ["traditional", "advanced"] as const;
@@ -58,6 +60,9 @@ export const tastingConfigSchema = z
     eventTheme: eventThemeIdSchema.optional(),
     questions: z.array(questionSchema).max(20).optional(),
     ratings: z.boolean().optional(),
+    eventAnswerKeys: z
+      .record(z.string().min(1).max(80), z.string().max(80))
+      .optional(),
     choiceDetails: z
       .object({
         roaster: z.boolean(),
@@ -100,6 +105,15 @@ export const tastingConfigSchema = z
       .max(30),
   })
   .superRefine((v, ctx) => {
+    if (
+      Object.entries(v.eventAnswerKeys || {}).some(
+        ([id]) => !v.questions?.some((q) => q.id === id && q.scope === "event"),
+      )
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Use answer keys for event questions only",
+      });
     if (v.questions) {
       if (new Set(v.questions.map((q) => q.id)).size !== v.questions.length)
         ctx.addIssue({ code: "custom", message: "Use unique question IDs" });
@@ -109,6 +123,28 @@ export const tastingConfigSchema = z
           message: "Enable at least one question",
         });
       for (const q of v.questions) {
+        if (q.scope === "event") {
+          if (
+            q.kind !== "custom" ||
+            q.sampleIds ||
+            (q.afterSample &&
+              !["start", "end", ...v.samples.map((s) => s.id)].includes(
+                q.afterSample,
+              ))
+          )
+            ctx.addIssue({
+              code: "custom",
+              message: "Choose a valid position for this event question",
+            });
+          if (
+            q.enabled &&
+            !q.options.some((o) => o.id === v.eventAnswerKeys?.[q.id])
+          )
+            ctx.addIssue({
+              code: "custom",
+              message: `Choose a correct answer for ${q.label}`,
+            });
+        }
         if (
           q.options.length < 2 ||
           new Set(q.options.map((o) => o.id)).size !== q.options.length
@@ -121,6 +157,7 @@ export const tastingConfigSchema = z
           ctx.addIssue({ code: "custom", message: "Select available samples" });
         if (
           q.enabled &&
+          q.scope !== "event" &&
           q.kind === "custom" &&
           v.samples.some(
             (s) =>
@@ -222,11 +259,15 @@ export type PublicTastingCoffee = Pick<
   | "color"
   | "originCode"
 >;
-export type PublicTastingConfig = Omit<TastingConfig, "coffees" | "samples"> & {
+export type PublicTastingConfig = Omit<
+  TastingConfig,
+  "coffees" | "samples" | "eventAnswerKeys"
+> & {
   coffees: PublicTastingCoffee[];
   samples: { id: string; label: string; altitudeThreshold?: number }[];
 };
 export type TastingState = {
+  eventAnswerKeys?: Record<string, string>;
   id: string;
   title: string;
   code: string;
@@ -346,8 +387,10 @@ export function newTastingConfig(
 export function publicTastingConfig(
   config: TastingConfig,
 ): PublicTastingConfig {
+  const { eventAnswerKeys: privateKeys, ...publicFields } = config;
+  void privateKeys;
   return {
-    ...config,
+    ...publicFields,
     samples: config.samples.map(({ id, label, coffeeId }) => ({
       id,
       label,
@@ -423,6 +466,16 @@ export function tastingScore(
   config: TastingConfig,
   answers: TastingAnswer[],
 ): number {
+  const eventAnswer = answers.find((a) => a.sampleId === eventResponseId);
+  const bonus = eventQuestions(config).reduce(
+    (n, q) =>
+      n +
+      (config.eventAnswerKeys?.[q.id] &&
+      questionAnswer(q, eventAnswer) === config.eventAnswerKeys[q.id]
+        ? q.points
+        : 0),
+    0,
+  );
   return config.samples.reduce((total, s) => {
     const c = config.coffees.find((c) => c.id === s.coffeeId)!;
     const a = answers.find((a) => a.sampleId === s.id);
@@ -441,13 +494,19 @@ export function tastingScore(
         0,
       )
     );
-  }, 0);
+  }, bonus);
 }
 export function submissionWarnings(
   config: PublicTastingConfig,
   answers: TastingAnswer[],
 ) {
-  let missing = 0;
+  let missing = eventQuestions(config).filter(
+    (q) =>
+      !questionAnswer(
+        q,
+        answers.find((a) => a.sampleId === eventResponseId),
+      ),
+  ).length;
   for (const s of config.samples) {
     const a = answers.find((a) => a.sampleId === s.id);
     if (config.mode === "match") {

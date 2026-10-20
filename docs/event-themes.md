@@ -16,6 +16,9 @@ slide colours, images and graph colours take priority over theme defaults.
 2. Provide the same semantic tokens as the existing presets, five chart colours,
    a name and the light/dark setting. Preserve at least 4.5:1 contrast for body text,
    muted text and text on accent/selected surfaces.
+   `headingFont` optionally selects a locally loaded heading font. Body and answer
+   text use self-hosted Lato; Halloween headings use self-hosted Creepster (both OFL).
+   Their licence notices are distributed under `public/font-licenses/`.
 3. Add optional passive SVG decorations under `public/themes/<id>/` and reference
    their paths, positions and sizes in the preset. Keep artwork away from controls
    and avoid scripts, external image references and large embedded images.
@@ -29,9 +32,16 @@ not stored in Supabase. Retain old IDs while saved events still reference them.
 ## Processing answer keys
 
 In an identification tasting, **Options & answers** opens the choices and correct
-answer for each applicable coffee together. Custom questions store a separate
-answer per coffee; scoped questions show only their selected samples. Answer keys
-remain private until the host reveals results.
+answer together. Choose the coffee with **Answer key for**, then tick the correct
+choice beside its text. Coffee-specific questions retain independent keys and can
+be limited to selected samples.
+
+For a custom question, choose **Separate block · answer once** to give it a block
+title and place it before the coffees, after a sample or at the end. Questions with
+the same block title and position appear together. These keys live separately from
+coffee keys and remain private until reveal. Their points are awarded once, without
+affecting coffee accuracy charts. Drafts and the final submission include both kinds
+of answers in the existing request; no extra polling or submissions are needed.
 
 ## Coffee results
 

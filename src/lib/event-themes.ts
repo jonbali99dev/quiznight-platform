@@ -5,6 +5,7 @@ export const eventThemeIdSchema = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
 export type EventTheme = {
   name: string;
   dark: boolean;
+  headingFont?: string;
   tokens: Record<string, string>;
   palette: string[];
   decorations: { image: string; position: string; size: string }[];
@@ -29,6 +30,10 @@ export function eventThemeProps(id?: string): {
         Object.entries(theme.tokens).map(([key, value]) => [`--${key}`, value]),
       ),
       colorScheme: theme.dark ? "dark" : "light",
+      "--event-heading-font": theme.headingFont || "Lato",
+      "--event-answer-decoration": theme.decorations.length
+        ? `url("${theme.decorations[0].image}")`
+        : "none",
       "--event-decoration-images":
         theme.decorations.map((d) => `url("${d.image}")`).join(",") || "none",
       "--event-decoration-positions": theme.decorations

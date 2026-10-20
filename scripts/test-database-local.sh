@@ -24,4 +24,5 @@ run_sql tests/special-rounds.sql
 run_sql tests/tastings.sql
 run_sql tests/event-refinements.sql
 run_sql tests/event-lifecycle.sql
+run_sql tests/question-blocks.sql
 printf 'Isolated database migration and RPC checks passed.\n'
