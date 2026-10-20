@@ -22,6 +22,8 @@ begin
  slides=jsonb_build_array(q,q||jsonb_build_object('id',q2id,'delivery','round','image','media:'||hostid||'/future.png'),q||jsonb_build_object('id',q3id),q||jsonb_build_object('id',pid,'kind','preference','preferenceMode','allocation'),q||jsonb_build_object('id',bid,'kind','leaderboard'));
  saved=public.quiz_api('save_deck',jsonb_build_object('deck',jsonb_build_object('id',did,'title','Rollback test','slides',slides,'settings',jsonb_build_object('background','#123456','backgroundImage','media:'||hostid||'/global.png','chartColors',jsonb_build_array('#795ad6','#dca145','#319e90','#e47987','#508ccb'),'motion','animated'),'revision',0)));
  assert (saved->>'revision')::integer=1,'Deck creation failed';assert saved->'settings'->>'background'='#123456','Deck settings not saved';
+ -- Theme is additive to saved appearance settings and frozen in hosted sessions.
+ saved=public.quiz_api('save_deck',jsonb_build_object('deck',saved||jsonb_build_object('settings',(saved->'settings')||'{"eventTheme":"halloween"}')));
  created=public.quiz_api('create_session',jsonb_build_object('deckId',did,'title','Rollback test night','mode','team'));sid=created->>'id';code=created->>'code';
  -- Fifty independently identified team entries, one after another. This is
  -- capacity coverage, not a network concurrency benchmark.
@@ -31,6 +33,7 @@ begin
  end loop;
  state=public.quiz_api('state',jsonb_build_object('id',sid));assert (state->>'entryCount')::integer=50,'Expected fifty entries';
  assert state->'settings'->>'background'='#123456','Session lost appearance snapshot';assert quiz_private.can_read_media(hostid||'/global.png'),'Global background inaccessible';
+ assert state->'settings'->>'eventTheme'='halloween','Session lost event theme';
  assert saved->'settings'->'chartColors'=state->'settings'->'chartColors','Session lost the saved graph palette';
  assert state->'settings'->'chartColors'->>0='#795ad6','Graph palette did not persist';
  assert state->'settings'->>'motion'='animated','Session lost animation setting';

@@ -1,0 +1,61 @@
+{
+  "standard": {
+    "name": "Studio",
+    "dark": false,
+    "tokens": {
+      "paper": "#f8f7f2",
+      "surface": "#ffffff",
+      "ink": "#272622",
+      "muted": "#77766d",
+      "line": "#e1e0d7",
+      "violet": "#66589e",
+      "violet-light": "#eeecf8",
+      "lime": "#d5ed89",
+      "on-accent": "#ffffff",
+      "on-soft": "#272622",
+      "notice": "#fff0db"
+    },
+    "palette": ["#6650d6", "#ed6978", "#229e92", "#dfab3a", "#477ac8"],
+    "decorations": []
+  },
+  "halloween": {
+    "name": "Halloween",
+    "dark": true,
+    "tokens": {
+      "paper": "#101014",
+      "surface": "#1c1b24",
+      "ink": "#fff3e6",
+      "muted": "#c9bccd",
+      "line": "#65576c",
+      "violet": "#ffb45c",
+      "violet-light": "#382b46",
+      "lime": "#b7e7a0",
+      "on-accent": "#1b1020",
+      "on-soft": "#fff3e6",
+      "notice": "#382b24"
+    },
+    "palette": ["#ffb45c", "#bd9aff", "#7edbb6", "#ff8fa9", "#96bdff"],
+    "decorations": [
+      {
+        "image": "/themes/halloween/web-left.svg",
+        "position": "left top",
+        "size": "clamp(70px, 14vw, 190px)"
+      },
+      {
+        "image": "/themes/halloween/web-right.svg",
+        "position": "right top",
+        "size": "clamp(70px, 14vw, 190px)"
+      },
+      {
+        "image": "/themes/halloween/pumpkin.svg",
+        "position": "right 16px bottom 20px",
+        "size": "clamp(32px, 5vw, 68px)"
+      },
+      {
+        "image": "/themes/halloween/ghost.svg",
+        "position": "left 14px bottom 24px",
+        "size": "clamp(26px, 4vw, 54px)"
+      }
+    ]
+  }
+}

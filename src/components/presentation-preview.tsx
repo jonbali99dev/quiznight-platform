@@ -1,4 +1,5 @@
 "use client";
+import { eventThemeProps } from "@/lib/event-themes";
 import { useEffect, useRef, useState } from "react";
 import type {
   Deck,
@@ -321,7 +322,10 @@ export function PresentationPreview({
         </section>
         <section className="preview-participant">
           <h3>Phone screen</h3>
-          <div className="preview-phone">
+          <div
+            className="preview-phone event-themed"
+            {...eventThemeProps(deck.settings?.eventTheme)}
+          >
             <Brand linked={false} />
             {special ? (
               <SpecialParticipant

@@ -13,6 +13,7 @@ import { CountryMap, countryName } from "./country-map";
 import { AnswerBars } from "./answer-bars";
 import { chartPalette } from "@/lib/chart-style";
 import { Standings } from "./standings";
+import { eventTheme, eventThemeProps } from "@/lib/event-themes";
 export function SlideView({
   slide,
   settings,
@@ -60,13 +61,23 @@ export function SlideView({
             textColor: "#20201e",
             accentColor: "#b5a0f7",
           };
+  const preset = eventTheme(settings?.eventTheme);
+  const themed = eventThemeProps(settings?.eventTheme);
   const appearance = {
     ...theme,
+    ...(themed["data-event-theme"] !== "standard"
+      ? {
+          background: preset.tokens.paper,
+          textColor: preset.tokens.ink,
+          accentColor: preset.tokens.violet,
+        }
+      : {}),
     ...(slide.inheritBackground !== false ? settings : {}),
     ...(slide.inheritBackground === false
       ? {
           background: slide.background || theme.background,
           backgroundImage: slide.backgroundImage,
+          textColor: theme.textColor,
         }
       : {}),
     ...(slide.textColor ? { textColor: slide.textColor } : {}),
@@ -79,7 +90,8 @@ export function SlideView({
   const imageLayout = slide.imageLayout || "large";
   const showImage = slide.image && imageLayout !== "background";
   const style = {
-    background: appearance.background,
+    ...themed.style,
+    backgroundColor: appearance.background,
     color: appearance.textColor,
     "--accent": appearance.accentColor,
     "--canvas-background": appearance.background,
@@ -103,7 +115,8 @@ export function SlideView({
       data-motion={settings?.motion || "system"}
     >
       <article
-        className={`slide-canvas theme-${slide.theme} kind-${slide.kind} image-${imageLayout} ${settings?.logos?.length ? "has-sponsors" : ""}`}
+        data-event-theme={themed["data-event-theme"]}
+        className={`event-themed slide-canvas theme-${slide.theme} kind-${slide.kind} image-${imageLayout} ${settings?.logos?.length ? "has-sponsors" : ""}`}
         style={style}
       >
         {backgroundImage && (

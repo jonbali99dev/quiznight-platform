@@ -1,4 +1,5 @@
 "use client";
+import { eventThemeProps } from "@/lib/event-themes";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -276,7 +277,11 @@ function Playing({ id, onLeave }: { id: string; onLeave: () => void }) {
     s.phase !== "revealed" &&
     questions.every((q) => s.myAnswers.some((a) => a.slide_id === q.id));
   return (
-    <main className="phone-shell" data-motion={s.settings?.motion}>
+    <main
+      className="phone-shell event-themed"
+      {...eventThemeProps(s.settings?.eventTheme)}
+      data-motion={s.settings?.motion}
+    >
       <header className="phone-header">
         <Brand linked={false} />
         <span className={`connection ${connected ? "online" : ""}`}>

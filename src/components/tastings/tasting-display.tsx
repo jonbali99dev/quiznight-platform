@@ -1,4 +1,5 @@
 "use client";
+import { eventTheme, eventThemeProps } from "@/lib/event-themes";
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { useTasting } from "@/lib/use-tasting";
@@ -48,7 +49,10 @@ function Results({ id, token }: { id: string; token: string }) {
   const section: string =
     sections.find((section) => section === requested) || sections[0] || "none";
   return (
-    <main className="tasting-display">
+    <main
+      className="tasting-display event-themed"
+      {...eventThemeProps(state?.config.eventTheme)}
+    >
       <header>
         <Brand linked={false} />
         <button
@@ -76,13 +80,7 @@ function Results({ id, token }: { id: string; token: string }) {
                   <Standings
                     standings={state.standings}
                     revealed
-                    palette={[
-                      "#66589e",
-                      "#da947c",
-                      "#72a39b",
-                      "#9673ca",
-                      "#d59c41",
-                    ]}
+                    palette={eventTheme(state.config.eventTheme).palette}
                     role="display"
                     times={Object.fromEntries(
                       state.standings.map((s) => [
@@ -102,7 +100,9 @@ function Results({ id, token }: { id: string; token: string }) {
                   />
                 )
               )}
-              <p>Highest score wins · earliest submission breaks ties</p>
+              {section === "standings" && (
+                <p>Highest score wins · earliest submission breaks ties</p>
+              )}
             </>
           ) : (
             <div className="tasting-display-lobby">
@@ -117,6 +117,9 @@ function Results({ id, token }: { id: string; token: string }) {
                       ? "Results coming soon"
                       : "Join the tasting"}
                 </h2>
+                {section === "join" && (
+                  <p>Highest score wins · earliest submission breaks ties</p>
+                )}
                 {section === "join" && (
                   <strong className="tasting-code">{state.code}</strong>
                 )}

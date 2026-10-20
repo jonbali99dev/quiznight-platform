@@ -777,3 +777,199 @@ test("host sharing keeps names off by default and can revoke the public link", a
   ).toHaveCount(0);
   expect(shares.at(-1)?.command).toBe("revoke");
 });
+
+test("identification question editor saves distinct answer keys beside choices and previews its event theme", async ({
+  page,
+}) => {
+  await identity(page, "host", false);
+  let saved: any;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "tasting_setup_save") {
+      saved = payload.event;
+      return r.fulfill({ json: { ...saved, revision: 1 } });
+    }
+    return r.fulfill({ json: { decks: [], sessions: [], tastings: [] } });
+  });
+  await page.goto("/tastings/new?mode=identify");
+  await page.getByRole("button", { name: "Halloween", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Add multiple-choice question", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Question label", { exact: true }).fill("Variety");
+  await dialog.getByLabel("Choice 1", { exact: true }).fill("Gesha");
+  await dialog.getByLabel("Choice 2", { exact: true }).fill("Bourbon");
+  const keys = dialog.getByRole("combobox", {
+    name: /Correct answer · Sample/,
+  });
+  await expect(keys).toHaveCount(3);
+  await keys.nth(0).selectOption("choice-2");
+  await keys.nth(1).selectOption("choice-1");
+  await keys.nth(2).selectOption("choice-2");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Preview phone", exact: true })
+    .click();
+  const preview = page.locator(".tasting-phone-preview");
+  await expect(preview).toHaveAttribute("data-event-theme", "halloween");
+  await expect(preview.locator(".tasting-sample").first()).toHaveCSS(
+    "background-color",
+    "rgb(28, 27, 36)",
+  );
+  await expect(
+    preview.getByRole("radio", { name: "Bourbon", exact: true }).first(),
+  ).not.toBeChecked();
+  await preview
+    .getByRole("radio", { name: "Bourbon", exact: true })
+    .first()
+    .check();
+  await page.screenshot({
+    path: "test-results/halloween-identify-preview.png",
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Save tasting", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  const q = saved.config.questions.find((q: any) => q.kind === "custom");
+  expect(saved.config.eventTheme).toBe("halloween");
+  expect(saved.config.coffees.map((c: any) => c.answers[q.id])).toEqual([
+    "choice-2",
+    "choice-1",
+    "choice-2",
+  ]);
+});
+
+test("Halloween matching keeps pastel reference cards and input text readable on a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await identity(page, "player");
+  const current = state();
+  current.config.eventTheme = "halloween";
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({ json: current }),
+  );
+  await page.goto("/join?code=T12345");
+  await expect(page.locator("main.event-themed")).toHaveCSS(
+    "background-color",
+    "rgb(16, 16, 20)",
+  );
+  const choice = page.getByRole("button", {
+    name: "Coffee for sample A",
+    exact: true,
+  });
+  await expect(choice).toHaveCSS("color", "rgb(255, 243, 230)");
+  await choice.click();
+  await page.getByRole("button", { name: /Southside · Sidama/ }).click();
+  await expect(choice).toHaveCSS("color", "rgb(39, 38, 34)");
+  await page
+    .getByRole("button", { name: "Coffee reference", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator(".coffee-reference-card").first()).toHaveCSS(
+    "color",
+    "rgb(39, 38, 34)",
+  );
+  await expect(
+    dialog.getByRole("button", { name: "Close", exact: true }),
+  ).toBeFocused();
+  await page.screenshot({
+    path: "test-results/halloween-reference-phone.png",
+    fullPage: true,
+  });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
+test("tasting presentation orders stacked accuracy and net favourites with shared medal places", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    auth(player),
+  );
+  const current = state();
+  current.status = "revealed";
+  current.config.eventTheme = "halloween";
+  current.config.ratings = true;
+  current.presentationSection = "coffees";
+  current.summary = {
+    submitted: 12,
+    ratings: true,
+    samples: [
+      { label: "C", net: -4, positive: 0, negative: 4, correct: 3, total: 12 },
+      { label: "A", net: 8, positive: 9, negative: 1, correct: 9, total: 12 },
+      { label: "D", net: 0, positive: 1, negative: 1, correct: 0, total: 12 },
+      { label: "B", net: 8, positive: 8, negative: 0, correct: 7, total: 12 },
+    ].map((s, i) => ({
+      ...s,
+      id: `sample-${i}`,
+      coffee: current.hostConfig!.coffees[i % 3],
+      attributes: [],
+    })),
+  };
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({ json: current }),
+  );
+  await page.goto(`/tastings/${current.id}/display?token=preview`);
+  await expect(page.locator(".accuracy-column .badge")).toHaveText([
+    "Sample A",
+    "Sample B",
+    "Sample C",
+    "Sample D",
+  ]);
+  await expect(
+    page.getByRole("img", {
+      name: "Sample A: 9 correct, 3 incorrect, 12 submissions",
+      exact: true,
+    }),
+  ).toBeVisible();
+  const correct = await page
+    .locator(".accuracy-column")
+    .first()
+    .locator(".accuracy-correct")
+    .boundingBox();
+  const wrong = await page
+    .locator(".accuracy-column")
+    .first()
+    .locator(".accuracy-wrong")
+    .boundingBox();
+  expect(correct!.y).toBeGreaterThan(wrong!.y);
+  await expect(page.locator(".accuracy-axis")).toContainText("15");
+  await expect(
+    page.getByText("Highest score wins · earliest submission breaks ties", {
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  await page.screenshot({
+    path: "test-results/halloween-accuracy-venue.png",
+    fullPage: true,
+  });
+  current.presentationSection = "favourites";
+  await page.reload();
+  await expect(page.locator(".favourite-grid .badge")).toHaveText([
+    "Sample A",
+    "Sample B",
+    "Sample D",
+    "Sample C",
+  ]);
+  await expect(
+    page.getByRole("img", { name: "Place 1", exact: true }),
+  ).toHaveCount(2);
+  await expect(page.locator(".favourite-grid .negative")).toHaveCount(1);
+  await page.screenshot({
+    path: "test-results/halloween-favourites-venue.png",
+    fullPage: true,
+  });
+  current.presentationSection = "standings";
+  await page.reload();
+  await expect(
+    page.getByText("Highest score wins · earliest submission breaks ties", {
+      exact: true,
+    }),
+  ).toBeVisible();
+});

@@ -1,4 +1,5 @@
 "use client";
+import { eventThemeProps } from "@/lib/event-themes";
 import { useEffect, useState } from "react";
 import { api, client } from "@/lib/supabase";
 import {
@@ -183,7 +184,7 @@ export function TastingBuilder({ id }: { id?: string }) {
       )}
       {preview && previewState && (
         <Modal title="Participant preview" onClose={() => setPreview(false)}>
-          <div className="tasting-phone-preview">
+          <div className="tasting-phone-preview event-themed" {...eventThemeProps(previewState.config.eventTheme)}>
             <TastingForm
               key={previewState.id + previewState.openedAt}
               state={previewState}
