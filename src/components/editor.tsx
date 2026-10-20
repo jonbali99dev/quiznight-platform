@@ -37,6 +37,7 @@ import {
   type SlideKind,
 } from "@/lib/model";
 import { client } from "@/lib/supabase";
+import { EventThemePicker } from "./event-theme-picker";
 import {
   dockedIds,
   duplicateSlideGroup,
@@ -932,6 +933,12 @@ export function Editor({
       )}
       {deckStyle && (
         <Modal title="Deck style" onClose={() => setDeckStyle(false)}>
+          <EventThemePicker
+            value={draft.settings?.eventTheme}
+            onChange={(eventTheme) =>
+              change({ ...draft, settings: { ...draft.settings, eventTheme } })
+            }
+          />
           <BackgroundSettings
             value={draft.settings || {}}
             patch={(v) =>

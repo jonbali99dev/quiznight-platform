@@ -1,4 +1,5 @@
 "use client";
+import { eventThemeProps } from "@/lib/event-themes";
 import { useEffect, useState } from "react";
 import { api, ensurePlayer } from "@/lib/supabase";
 import { useTasting } from "@/lib/use-tasting";
@@ -7,7 +8,10 @@ import { TastingForm } from "./tasting-form";
 function RegisteredTasting({ code }: { code: string }) {
   const { state, error, refresh } = useTasting({ code }, "player");
   return (
-    <main className="tasting-page">
+    <main
+      className="tasting-page event-themed"
+      {...eventThemeProps(state?.config.eventTheme)}
+    >
       <Brand linked={false} />
       {error && <Notice>{error}</Notice>}
       {state ? (
@@ -27,6 +31,7 @@ function RegisteredTasting({ code }: { code: string }) {
 }
 export function TastingParticipant({ code }: { code: string }) {
   const [info, setInfo] = useState<{
+      eventTheme?: string;
       title: string;
       instructions: string;
       status: string;
@@ -52,6 +57,7 @@ export function TastingParticipant({ code }: { code: string }) {
           history.replaceState({}, "", `${location.pathname}?${query}`);
         }
         const result = await api<{
+          eventTheme?: string;
           title: string;
           instructions: string;
           status: string;
@@ -74,7 +80,10 @@ export function TastingParticipant({ code }: { code: string }) {
   }, [code]);
   if (joined && ready) return <RegisteredTasting code={code} />;
   return (
-    <main className="tasting-page tasting-registration">
+    <main
+      className="tasting-page tasting-registration event-themed"
+      {...eventThemeProps(info?.eventTheme)}
+    >
       <Brand linked={false} />
       <section className="tasting-panel">
         <span className="eyebrow">TASTING · {code}</span>

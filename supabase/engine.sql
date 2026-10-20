@@ -153,6 +153,7 @@ create function quiz_private.validate_appearance(value jsonb) returns void langu
 declare key text; img text; logo jsonb;
 begin
  if jsonb_typeof(value) is distinct from 'object' then raise exception 'Invalid appearance settings';end if;
+ if value ? 'eventTheme' and (jsonb_typeof(value->'eventTheme') is distinct from 'string' or value->>'eventTheme' !~ '^[a-z][a-z0-9-]{0,47}$') then raise exception 'Choose a valid event theme';end if;
  foreach key in array array['background','textColor','accentColor'] loop
   if value ? key and value->>key !~ '^#[0-9a-fA-F]{6}$' then raise exception 'Choose a valid colour';end if;
  end loop;
@@ -685,7 +686,7 @@ begin
  cfg=event.config;owner=event.owner_id=uid and quiz_private.is_host();phase=quiz_private.tasting_status(event);
  select * into entry from quiz_private.tasting_entries where event_id=event.id and user_id=uid;
  if action='tasting_info' then
-  return jsonb_build_object('id',event.id,'title',event.title,'code',event.code,'status',phase,'mode',cfg->>'mode','instructions',cfg->>'instructions','durationMinutes',cfg->'durationMinutes','serverTime',clock_timestamp(),'deadline',event.deadline);
+  return jsonb_build_object('id',event.id,'title',event.title,'code',event.code,'status',phase,'mode',cfg->>'mode','instructions',cfg->>'instructions','durationMinutes',cfg->'durationMinutes','serverTime',clock_timestamp(),'deadline',event.deadline,'eventTheme',cfg->>'eventTheme');
  elsif action='tasting_join' then
   if entry.id is not null then return jsonb_build_object('id',event.id,'entry',entry.id);end if;
   if phase not in ('draft','open') then raise exception 'This tasting is closed';end if;
@@ -766,6 +767,7 @@ $$;
 create or replace function quiz_private.validate_tasting(c jsonb) returns void language plpgsql set search_path='' as $$
 declare q jsonb;o jsonb;coffee jsonb;s jsonb;ids text[]='{}';options text[];
 begin
+ if c ? 'eventTheme' and (jsonb_typeof(c->'eventTheme') is distinct from 'string' or c->>'eventTheme' !~ '^[a-z][a-z0-9-]{0,47}$') then raise exception 'Choose a valid event theme';end if;
  if exists(select 1 from jsonb_array_elements(c->'coffees') v where v ? 'processingDescription' and (jsonb_typeof(v->'processingDescription')<>'string' or length(v->>'processingDescription')>400)) then raise exception 'Use a processing description of up to 400 characters';end if;
  perform quiz_private.validate_tasting_v1(case when c ? 'questions' then jsonb_set(c,'{fields,process}','true') else c end);
  if c ? 'ratings' and jsonb_typeof(c->'ratings')<>'boolean' then raise exception 'Choose whether ratings are enabled';end if;
@@ -803,7 +805,7 @@ create or replace function quiz_private.tasting_coffee(c jsonb) returns jsonb la
  select jsonb_build_object('id',c->>'id','name',c->>'name','roaster',c->>'roaster','origin',c->>'origin','process',c->>'process','fermentation',c->>'fermentation','varietal',c->>'varietal','notes',c->>'notes','color',c->>'color','originCode',c->>'originCode','processingDescription',c->>'processingDescription');
 $$;
 create or replace function quiz_private.tasting_public_config(c jsonb) returns jsonb language sql immutable set search_path='' as $$
- select quiz_private.tasting_public_config_v1(c)||jsonb_strip_nulls(jsonb_build_object('questions',c->'questions','ratings',c->'ratings','choiceDetails',c->'choiceDetails','presentation',c->'presentation'))||jsonb_build_object('samples',(select jsonb_agg(jsonb_build_object('id',s->>'id','label',s->>'label','altitudeThreshold',coalesce(coffee->'altitudeThreshold',c->'fields'->'altitudeThreshold')) order by n) from jsonb_array_elements(c->'samples') with ordinality a(s,n) join jsonb_array_elements(c->'coffees') b(coffee) on coffee->>'id'=s->>'coffeeId'));
+ select quiz_private.tasting_public_config_v1(c)||jsonb_strip_nulls(jsonb_build_object('eventTheme',c->'eventTheme','questions',c->'questions','ratings',c->'ratings','choiceDetails',c->'choiceDetails','presentation',c->'presentation'))||jsonb_build_object('samples',(select jsonb_agg(jsonb_build_object('id',s->>'id','label',s->>'label','altitudeThreshold',coalesce(coffee->'altitudeThreshold',c->'fields'->'altitudeThreshold')) order by n) from jsonb_array_elements(c->'samples') with ordinality a(s,n) join jsonb_array_elements(c->'coffees') b(coffee) on coffee->>'id'=s->>'coffeeId'));
 $$;
 create or replace function quiz_private.score_tasting(c jsonb,guesses jsonb) returns integer language plpgsql immutable set search_path='' as $$
 declare q jsonb;a jsonb;s jsonb;coffee jsonb;seen text[]='{}';score integer=0;response text;
@@ -905,7 +907,7 @@ begin
  select coalesce(jsonb_agg(jsonb_build_object('id','rank-'||n,'rank',v->'rank','name',case when names then v->>'name' else 'Participant '||n end,'score',v->'score','elapsedMs',v->'elapsedMs') order by n),'[]') into rows from jsonb_array_elements(standings) with ordinality a(v,n);
  -- Public snapshots contain no UUID identities or individual answer sheets.
  summary=jsonb_set(summary,'{samples}',coalesce((select jsonb_agg((v-'id')||jsonb_build_object('coffee',(v->'coffee')-'id')) from jsonb_array_elements(summary->'samples') v),'[]'));
- insert into quiz_private.event_reports(owner_id,source_type,source_id,snapshot,show_names) values(uid,kind,eid,jsonb_build_object('title',title,'type',kind,'publishedAt',clock_timestamp(),'standings',rows,'summary',summary),names)
+ insert into quiz_private.event_reports(owner_id,source_type,source_id,snapshot,show_names) values(uid,kind,eid,jsonb_build_object('title',title,'type',kind,'eventTheme',case when kind='tasting' then ev.config->>'eventTheme' else s.deck->'settings'->>'eventTheme' end,'publishedAt',clock_timestamp(),'standings',rows,'summary',summary),names)
  on conflict(source_type,source_id) do update set snapshot=excluded.snapshot,show_names=excluded.show_names returning * into report;
  return jsonb_build_object('token',report.token);
 end;$$;

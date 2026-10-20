@@ -1758,3 +1758,54 @@ test("SVG sponsor logos upload as bounded WebP and sit in a reserved corner", as
   expect(box!.x).toBeGreaterThan(frame!.x);
   await page.screenshot({ path: "test-results/sponsor-reserved-corner.png" });
 });
+
+test("deck theme applies to both preview screens and preserves an individual background override", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Presentation quiz", exact: false })
+    .click();
+  await page
+    .getByRole("combobox", { name: "Slide type", exact: true })
+    .selectOption("question");
+  await page.getByRole("button", { name: "Deck style", exact: true }).click();
+  const style = page.getByRole("dialog", { name: "Deck style", exact: true });
+  await style.getByRole("button", { name: "Halloween", exact: true }).click();
+  await style.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.locator(".editor-canvas .slide-canvas")).toHaveCSS(
+    "background-color",
+    "rgb(16, 16, 20)",
+  );
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  const preview = page.getByRole("dialog", { name: "Presentation preview" });
+  await expect(preview.locator(".slide-canvas")).toHaveAttribute(
+    "data-event-theme",
+    "halloween",
+  );
+  await expect(preview.locator(".preview-phone")).toHaveAttribute(
+    "data-event-theme",
+    "halloween",
+  );
+  await expect(preview.locator(".preview-phone")).toHaveCSS(
+    "background-color",
+    "rgb(16, 16, 20)",
+  );
+  await page.screenshot({
+    path: "test-results/halloween-two-screen-preview.png",
+    fullPage: true,
+  });
+  await preview.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByText("Slide appearance", { exact: true }).click();
+  await page.getByLabel("Use deck background", { exact: true }).uncheck();
+  await page.getByLabel("Background colour", { exact: true }).fill("#ffffff");
+  await expect(page.locator(".editor-canvas .slide-canvas")).toHaveCSS(
+    "background-color",
+    "rgb(255, 255, 255)",
+  );
+  await expect(page.locator(".editor-canvas .slide-canvas")).toHaveCSS(
+    "color",
+    "rgb(32, 32, 30)",
+  );
+});

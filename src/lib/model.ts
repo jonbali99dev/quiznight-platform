@@ -163,6 +163,7 @@ export type SponsorLogo = {
   shape: "circle" | "rounded";
 };
 export type PresentationSettings = {
+  eventTheme?: string;
   background?: string;
   backgroundImage?: string;
   textColor?: string;

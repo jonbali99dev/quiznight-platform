@@ -155,6 +155,7 @@ function CoffeeChoice({
       <button
         type="button"
         className="coffee-select"
+        data-selected={Boolean(coffee)}
         aria-label={`Coffee for sample ${sample}`}
         aria-haspopup="dialog"
         aria-expanded={open}

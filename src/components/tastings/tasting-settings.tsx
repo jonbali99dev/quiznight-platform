@@ -15,6 +15,8 @@ import {
   type TastingQuestion,
 } from "@/lib/tasting-questions";
 import { Modal } from "../ui";
+import { EventThemePicker } from "../event-theme-picker";
+import { QuestionAnswerKey } from "./question-answer-key";
 export function TastingSettings({
   config,
   title,
@@ -58,6 +60,10 @@ export function TastingSettings({
       <div className="tasting-setup-main">
         <section className="tasting-panel">
           <h2>Event</h2>
+          <EventThemePicker
+            value={config.eventTheme}
+            onChange={(eventTheme) => patch({ eventTheme })}
+          />
           <label>
             Event name
             <input
@@ -169,7 +175,7 @@ export function TastingSettings({
                       className="button secondary"
                       onClick={() => setEditing(q.id)}
                     >
-                      Options
+                      Options & answers
                     </button>
                     {q.kind === "custom" && (
                       <button
@@ -795,6 +801,11 @@ export function TastingSettings({
                 ))}
               </div>
             )}
+            <QuestionAnswerKey
+              config={config}
+              question={q}
+              onChange={changeCoffee}
+            />
             <button className="button primary" onClick={() => setEditing(null)}>
               Done
             </button>

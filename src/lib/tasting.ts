@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Standing } from "./model";
+import { eventThemeIdSchema } from "./event-themes";
 import {
   questionSchema,
   sampleQuestions,
@@ -54,6 +55,7 @@ export const coffeeSchema = z.object({
 });
 export const tastingConfigSchema = z
   .object({
+    eventTheme: eventThemeIdSchema.optional(),
     questions: z.array(questionSchema).max(20).optional(),
     ratings: z.boolean().optional(),
     choiceDetails: z

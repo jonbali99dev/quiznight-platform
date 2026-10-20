@@ -1,6 +1,7 @@
 "use client";
 import type { PresentationSettings, Slide } from "@/lib/model";
-import { chartPalette, defaultChartColors } from "@/lib/chart-style";
+import { chartPalette } from "@/lib/chart-style";
+import { eventTheme } from "@/lib/event-themes";
 
 export function GraphSettings({
   value,
@@ -34,7 +35,7 @@ export function GraphSettings({
       </div>
       <button
         className="text-button"
-        onClick={() => patch({ chartColors: [...defaultChartColors] })}
+        onClick={() => patch({ chartColors: undefined })}
       >
         Reset graph colours
       </button>
@@ -70,7 +71,12 @@ export function BackgroundSettings({
         Background colour
         <input
           type="color"
-          value={value.background || "#f6f3ea"}
+          value={
+            value.background ||
+            (value.eventTheme && value.eventTheme !== "standard"
+              ? eventTheme(value.eventTheme).tokens.paper
+              : "#f6f3ea")
+          }
           onChange={(e) => patch({ background: e.target.value })}
         />
       </label>
@@ -118,7 +124,12 @@ export function TextSettings({
         Text colour
         <input
           type="color"
-          value={value.textColor || "#20201e"}
+          value={
+            value.textColor ||
+            (value.eventTheme && value.eventTheme !== "standard"
+              ? eventTheme(value.eventTheme).tokens.ink
+              : "#20201e")
+          }
           onChange={(e) => patch({ textColor: e.target.value })}
         />
       </label>
@@ -126,7 +137,12 @@ export function TextSettings({
         Accent colour
         <input
           type="color"
-          value={value.accentColor || "#b5a0f7"}
+          value={
+            value.accentColor ||
+            (value.eventTheme && value.eventTheme !== "standard"
+              ? eventTheme(value.eventTheme).tokens.violet
+              : "#b5a0f7")
+          }
           onChange={(e) => patch({ accentColor: e.target.value })}
         />
       </label>

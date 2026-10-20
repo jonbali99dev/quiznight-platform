@@ -1,4 +1,5 @@
 "use client";
+import { eventThemeProps } from "@/lib/event-themes";
 import { useEffect, useState } from "react";
 import { client } from "@/lib/supabase";
 import type { TastingResults, TastingStanding } from "@/lib/tasting";
@@ -6,6 +7,7 @@ import { Brand, Notice } from "./ui";
 import { TastingResultsView, TastingStandings } from "./tastings/tasting-results";
 export function PublicResults({ token }: { token: string }) {
   const [report, setReport] = useState<{
+      eventTheme?: string;
       title: string;
       standings: TastingStanding[];
       summary: TastingResults;
@@ -29,7 +31,7 @@ export function PublicResults({ token }: { token: string }) {
     };
   }, [token]);
   return (
-    <main className="tasting-page">
+    <main className="tasting-page event-themed" {...eventThemeProps(report?.eventTheme)}>
       <Brand linked={false} />
       {error ? (
         <Notice>{error}</Notice>
