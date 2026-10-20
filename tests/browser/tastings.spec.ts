@@ -1050,12 +1050,15 @@ test("builder puts a once-only bonus block after a chosen sample and saves its p
     .getByRole("button", { name: "Preview phone", exact: true })
     .click();
   const preview = page.locator(".tasting-phone-preview");
-  await expect(preview.locator(".tasting-sample > h2")).toHaveText([
+  const headings = preview.locator(".tasting-sample > h2");
+  await expect(headings).toHaveCount(4);
+  for (const [index, name] of [
     "Sample A",
     "Bonus questions",
     "Sample B",
     "Sample C",
-  ]);
+  ].entries())
+    await expect(headings.nth(index)).toHaveAccessibleName(name);
   await expect(
     preview.getByRole("radio", { name: "A fruit", exact: true }),
   ).toHaveCount(1);
