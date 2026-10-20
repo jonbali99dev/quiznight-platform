@@ -928,6 +928,15 @@ test("tasting presentation orders stacked accuracy and net favourites with share
       exact: true,
     }),
   ).toBeVisible();
+  // Measure settled bars, rather than the opening frame of the growth animation.
+  await page
+    .locator(".accuracy-stack")
+    .first()
+    .evaluate(async (element) => {
+      await Promise.all(
+        element.getAnimations().map((animation) => animation.finished),
+      );
+    });
   const correct = await page
     .locator(".accuracy-column")
     .first()
