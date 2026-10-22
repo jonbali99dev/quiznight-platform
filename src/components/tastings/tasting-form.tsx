@@ -11,7 +11,7 @@ import {
 } from "@/lib/tasting";
 import countryOptions from "@/lib/country-options.json";
 import { Modal, Notice } from "../ui";
-import { TastingStandings, TastingResultsView } from "./tasting-results";
+import { TastingStandings } from "./tasting-results";
 import {
   sampleQuestions,
   questionAnswer,
@@ -375,14 +375,17 @@ function TastingAnswers({
           value,
         );
     };
-    const correct =
-      q.scope === "event" && state.status === "revealed"
-        ? q.input === "text" &&
-          q.marking !== "unscored" &&
-          state.eventAnswerKeys?.[q.id]
-          ? { label: state.eventAnswerKeys[q.id].split("\n").join(" / ") }
-          : q.options.find((o) => o.id === state.eventAnswerKeys?.[q.id])
+    const revealedKey =
+      state.status === "revealed"
+        ? q.scope === "event"
+          ? state.eventAnswerKeys?.[q.id]
+          : state.reveal?.find((sample) => sample.sampleId === sampleId)
+              ?.answers?.[q.id]
         : undefined;
+    const correct =
+      q.input === "text" && q.marking !== "unscored" && revealedKey
+        ? { label: revealedKey.split("\n").join(" / ") }
+        : options.find((o) => o.id === revealedKey);
     return (
       <div className="tasting-question-field" key={q.id}>
         {q.input === "text" ? (
@@ -570,7 +573,6 @@ function TastingAnswers({
             Highest score wins; earlier submissions break ties.
           </p>
           <TastingStandings standings={state.standings} />
-          {state.summary && <TastingResultsView summary={state.summary} />}
         </section>
       )}
       {config.mode === "match" && (

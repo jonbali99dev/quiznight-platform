@@ -344,6 +344,7 @@ export type TastingState = {
   };
   reveal?: {
     sampleId: string;
+    answers?: Record<string, string>;
     coffee: PublicTastingCoffee;
     country: string;
     continent: string;

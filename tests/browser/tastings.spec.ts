@@ -1519,3 +1519,91 @@ test("host page controls update the revealed projector through compact polling",
   expect(pulses).toBeGreaterThan(0);
   await display.close();
 });
+
+for (const mode of ["match", "identify"] as const) {
+  test(`${mode} phone results keep the answer form without venue cards`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await identity(page, "player");
+    const current = state(mode);
+    current.status = "revealed";
+    current.presentationSection = "coffees";
+    current.entry = {
+      ...current.entry!,
+      submittedAt: new Date().toISOString(),
+      score: 7,
+      answers: current.config.samples.map((s) => ({
+        sampleId: s.id,
+        coffeeId: current.hostConfig!.coffees[0].id,
+        process: "washed",
+      })),
+    };
+    current.standings = [
+      {
+        id: player.id,
+        name: "Sam",
+        rank: 1,
+        score: 7,
+        elapsedMs: 125000,
+        submittedAt: current.entry.submittedAt!,
+      },
+    ];
+    current.reveal = current.config.samples.map((s, i) => ({
+      sampleId: s.id,
+      coffee: current.hostConfig!.coffees[i],
+      country: "231",
+      continent: "Africa",
+      altitude: "higher",
+      answers: { process: "washed", fermentation: "traditional" },
+    }));
+    // Even a cached/older API response containing aggregate results must not mount venue UI.
+    current.summary = {
+      submitted: 1,
+      ratings: true,
+      samples: current.config.samples.map((s, i) => ({
+        ...s,
+        coffee: current.hostConfig!.coffees[i],
+        attributes: [],
+        correct: 1,
+        total: 1,
+        positive: 1,
+        negative: 0,
+        net: 1,
+      })),
+    };
+    await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+      r.fulfill({ json: current }),
+    );
+    await page.goto("/tasting/T12345");
+    await expect(
+      page.getByRole("heading", { name: "Results", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/Your score: 7 points/)).toBeVisible();
+    await expect(page.locator(".tasting-rankings li")).toHaveCount(1);
+    await expect(page.locator(".tasting-sample")).toHaveCount(3);
+    await expect(
+      page.locator(
+        ".coffee-results, .tasting-stage, .projector-results, .favourite-grid, .coffee-reveal-grid",
+      ),
+    ).toHaveCount(0);
+    if (mode === "identify") {
+      await expect(
+        page.getByText("Correct: Washed", { exact: true }),
+      ).toHaveCount(3);
+      await expect(page.getByRole("radio").first()).toBeDisabled();
+    } else
+      await expect(
+        page.getByRole("button", { name: "Coffee for sample A", exact: true }),
+      ).toBeDisabled();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: `test-results/${mode}-phone-results.png`,
+      fullPage: true,
+    });
+  });
+}

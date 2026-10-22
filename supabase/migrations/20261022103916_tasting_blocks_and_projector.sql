@@ -156,7 +156,15 @@ begin
   select * into ev from quiz_private.tasting_events t where t.id=(r->>'id')::uuid;
   r=r||jsonb_build_object('presentationSection',ev.presentation_section,'presentationPage',ev.presentation_page);
   if r ? 'entry' then select * into en from quiz_private.tasting_entries x where x.id=(r->'entry'->>'id')::uuid;r=r||jsonb_build_object('myRatings',en.ratings,'ratedAt',en.rated_at);end if;
-  if r->>'owner'='true' or r->>'status'='revealed' then r=r||jsonb_build_object('summary',quiz_private.tasting_summary(ev.id),'eventAnswerKeys',coalesce(ev.config->'eventAnswerKeys','{}'::jsonb));end if;
+  if r->>'owner'='true' or r->>'status'='revealed' and payload->>'token'=ev.display_token::text then r=r||jsonb_build_object('summary',quiz_private.tasting_summary(ev.id));end if;
+  if r->>'owner'='true' or r->>'status'='revealed' then r=r||jsonb_build_object('eventAnswerKeys',coalesce(ev.config->'eventAnswerKeys','{}'::jsonb));end if;
+  -- Phones receive their form/review, not aggregate presentation cards or their computation.
+  if r->>'status'='revealed' and r ? 'reveal' and ev.config->>'mode'='identify' and ev.config ? 'questions' then
+   r=jsonb_set(r,'{reveal}',(select coalesce(jsonb_agg(review.value||jsonb_build_object('answers',(select coalesce(jsonb_object_agg(question_row.value->>'id',quiz_private.tasting_expected(question_row.value,coffee_row.value,ev.config)),'{}'::jsonb) from jsonb_array_elements(ev.config->'questions') question_row(value) where question_row.value->>'enabled'='true' and question_row.value->>'scope' is distinct from 'event' and (not(question_row.value ? 'sampleIds') or question_row.value->'sampleIds' ? (sample_row.value->>'id')))) order by review.n),'[]'::jsonb)
+    from jsonb_array_elements(r->'reveal') with ordinality review(value,n)
+    join jsonb_array_elements(ev.config->'samples') sample_row(value) on sample_row.value->>'id'=review.value->>'sampleId'
+    join jsonb_array_elements(ev.config->'coffees') coffee_row(value) on coffee_row.value->>'id'=sample_row.value->>'coffeeId'));
+  end if;
   if r->>'owner'='true' then r=r||jsonb_build_object('setupId',(select t.id from quiz_private.tasting_setups t where t.id=ev.setup_id and not t.archived),'shareToken',(select t.token from quiz_private.event_reports t where t.source_type='tasting' and t.source_id=ev.id),'shareNames',coalesce((select t.show_names from quiz_private.event_reports t where t.source_type='tasting' and t.source_id=ev.id),false));end if;
  end if;return r;
 end;$$;
