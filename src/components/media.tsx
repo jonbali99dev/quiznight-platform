@@ -1,8 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { client } from "@/lib/supabase";
+import { signedMediaUrl } from "@/lib/media-urls";
 import { safeImage } from "@/lib/model";
-const urls = new Map<string, { url: string; expires: number }>();
 export function Media({
   image,
   alt,
@@ -26,24 +25,13 @@ export function Media({
       return;
     }
     const path = image.slice(teamMedia ? 11 : 6),
-      bucket = teamMedia ? "quiz-team-media" : "quiz-media",
-      key = `${role}:${bucket}:${path}`,
-      cached = urls.get(key);
-    if (cached && cached.expires > Date.now()) {
-      setUrl(cached.url);
-      return;
-    }
-    void client(role)
-      .storage.from(bucket)
-      .createSignedUrl(path, 3600)
-      .then(({ data, error }) => {
-        if (!alive) return;
-        if (error || !data) {
-          setError(true);
-          return;
-        }
-        urls.set(key, { url: data.signedUrl, expires: Date.now() + 3500000 });
-        setUrl(data.signedUrl);
+      bucket = teamMedia ? "quiz-team-media" : "quiz-media";
+    void signedMediaUrl(role, bucket, path)
+      .then((url) => {
+        if (alive) setUrl(url);
+      })
+      .catch(() => {
+        if (alive) setError(true);
       });
     return () => {
       alive = false;

@@ -1533,10 +1533,11 @@ for (const mode of ["match", "identify"] as const) {
       ...current.entry!,
       submittedAt: new Date().toISOString(),
       score: 7,
-      answers: current.config.samples.map((s) => ({
+      answers: current.config.samples.map((s, i) => ({
         sampleId: s.id,
         coffeeId: current.hostConfig!.coffees[0].id,
-        process: "washed",
+        process: i === 2 ? "honey" : "washed",
+        fermentation: i === 0 ? "advanced" : i === 1 ? "traditional" : "",
       })),
     };
     current.standings = [
@@ -1596,6 +1597,41 @@ for (const mode of ["match", "identify"] as const) {
       await expect(
         page.getByRole("button", { name: "Coffee for sample A", exact: true }),
       ).toBeDisabled();
+    await expect(page.locator(".sample-review-total")).toHaveText(
+      mode === "match"
+        ? ["1 / 1 correct", "0 / 1 correct", "0 / 1 correct"]
+        : ["1 / 2 correct", "2 / 2 correct", "0 / 2 correct"],
+    );
+    const selectedCorrect =
+      mode === "match"
+        ? page.locator(
+            '.tasting-match-response[data-outcome="correct"] .coffee-select',
+          )
+        : page.locator('.tasting-question label[data-outcome="correct"]');
+    const selectedWrong =
+      mode === "match"
+        ? page.locator(
+            '.tasting-match-response[data-outcome="incorrect"] .coffee-select',
+          )
+        : page.locator('.tasting-question label[data-outcome="incorrect"]');
+    await expect(selectedCorrect.first()).toHaveCSS(
+      "background-color",
+      "rgb(220, 244, 229)",
+    );
+    await expect(selectedWrong.first()).toHaveCSS(
+      "background-color",
+      "rgb(251, 225, 229)",
+    );
+    current.config.eventTheme = "halloween";
+    await page.reload();
+    await expect(selectedCorrect.first()).toHaveCSS(
+      "background-color",
+      "rgb(220, 244, 229)",
+    );
+    await expect(selectedWrong.first()).toHaveCSS(
+      "background-color",
+      "rgb(251, 225, 229)",
+    );
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -1607,3 +1643,76 @@ for (const mode of ["match", "identify"] as const) {
     });
   });
 }
+
+test("published tasting phones stop polling and coalesce resume notifications", async ({
+  page,
+}) => {
+  await identity(page, "player");
+  await page.clock.install();
+  const current = state();
+  current.status = "revealed";
+  let states = 0,
+    pulses = 0,
+    infos = 0;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action } = r.request().postDataJSON();
+    if (action === "tasting_state") states++;
+    if (action === "tasting_pulse") pulses++;
+    if (action === "tasting_info") infos++;
+    return r.fulfill({ json: current });
+  });
+  await page.goto("/tasting/T12345");
+  await expect(
+    page.getByRole("heading", { name: "Results", exact: true }),
+  ).toBeVisible();
+  expect(states).toBe(1);
+  expect(infos).toBe(0);
+  await page.clock.runFor(120000);
+  expect(states).toBe(1);
+  expect(pulses).toBe(0);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await page.clock.runFor(1000);
+  await expect.poll(() => states).toBe(2);
+  expect(pulses).toBe(0);
+});
+
+test("hidden tasting tabs make no automatic requests and resume with one refresh", async ({
+  page,
+}) => {
+  await identity(page, "player");
+  await page.clock.install();
+  const current = state();
+  let requests = 0;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    requests++;
+    return r.fulfill({ json: current });
+  });
+  await page.goto("/tasting/T12345");
+  await expect(
+    page.getByRole("heading", { name: "Sample A", exact: true }),
+  ).toBeVisible();
+  const initial = requests;
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => true,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.clock.runFor(60000);
+  expect(requests).toBe(initial);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => false,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+  await page.clock.runFor(1000);
+  await expect.poll(() => requests).toBe(initial + 1);
+});
