@@ -202,10 +202,8 @@ export function TastingSettings({
                 </span>
                 {c.roaster ? `${c.roaster} · ` : ""}
                 {c.name}
-              </summary>
-              {sample && (
-                <div className="tasting-sample-order">
-                  <div className="row">
+                {sample && (
+                  <span className="coffee-order-actions">
                     {[-1, 1].map((d) => (
                       <button
                         type="button"
@@ -213,7 +211,9 @@ export function TastingSettings({
                         key={d}
                         aria-label={`Move sample ${sample.label} ${d < 0 ? "up" : "down"}`}
                         disabled={i + d < 0 || i + d >= config.samples.length}
-                        onClick={() => {
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
                           const samples = [...config.samples];
                           [samples[i], samples[i + d]] = [
                             samples[i + d],
@@ -234,8 +234,11 @@ export function TastingSettings({
                         )}
                       </button>
                     ))}
-                    <strong>Sample {sample.label}</strong>
-                  </div>
+                  </span>
+                )}
+              </summary>
+              {sample && (
+                <div className="tasting-sample-order">
                   <label>
                     Correct coffee
                     <select
@@ -591,60 +594,63 @@ export function TastingSettings({
                         />
                         <small>pts</small>
                       </label>
-                      <button
-                        className="button secondary"
-                        onClick={() => setEditing(q.id)}
-                      >
-                        Options & answers
-                      </button>
-                      {[-1, 1].map((direction) => (
+                      <div className="question-setting-actions">
                         <button
-                          type="button"
-                          className="icon-button"
-                          key={direction}
-                          aria-label={`Move question ${q.label} ${direction < 0 ? "earlier" : "later"}`}
-                          disabled={
-                            index + direction < 0 ||
-                            index + direction >=
-                              questions.filter((item) => item.scope !== "event")
-                                .length
-                          }
-                          onClick={() => {
-                            const peers = questions.filter(
-                              (item) => item.scope !== "event",
-                            );
-                            const a = questions.indexOf(q),
-                              b = questions.indexOf(peers[index + direction]);
-                            const reordered = [...questions];
-                            [reordered[a], reordered[b]] = [
-                              reordered[b],
-                              reordered[a],
-                            ];
-                            patch({ questions: reordered });
-                          }}
+                          className="button secondary"
+                          onClick={() => setEditing(q.id)}
                         >
-                          {direction < 0 ? (
-                            <ArrowUp size={14} />
-                          ) : (
-                            <ArrowDown size={14} />
-                          )}
+                          Options & answers
                         </button>
-                      ))}
-                      {q.kind === "custom" && (
-                        <button
-                          className="icon-button"
-                          aria-label={`Remove ${q.label}`}
-                          onClick={() =>
-                            patch({
-                              questions: questions.filter(
-                                (item) => item.id !== q.id,
-                              ),
-                            })
-                          }
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      )}
+                        {[-1, 1].map((direction) => (
+                          <button
+                            type="button"
+                            className="icon-button"
+                            key={direction}
+                            aria-label={`Move question ${q.label} ${direction < 0 ? "earlier" : "later"}`}
+                            disabled={
+                              index + direction < 0 ||
+                              index + direction >=
+                                questions.filter(
+                                  (item) => item.scope !== "event",
+                                ).length
+                            }
+                            onClick={() => {
+                              const peers = questions.filter(
+                                (item) => item.scope !== "event",
+                              );
+                              const a = questions.indexOf(q),
+                                b = questions.indexOf(peers[index + direction]);
+                              const reordered = [...questions];
+                              [reordered[a], reordered[b]] = [
+                                reordered[b],
+                                reordered[a],
+                              ];
+                              patch({ questions: reordered });
+                            }}
+                          >
+                            {direction < 0 ? (
+                              <ArrowUp size={14} />
+                            ) : (
+                              <ArrowDown size={14} />
+                            )}
+                          </button>
+                        ))}
+                        {q.kind === "custom" && (
+                          <button
+                            className="icon-button"
+                            aria-label={`Remove ${q.label}`}
+                            onClick={() =>
+                              patch({
+                                questions: questions.filter(
+                                  (item) => item.id !== q.id,
+                                ),
+                              })
+                            }
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
               </div>

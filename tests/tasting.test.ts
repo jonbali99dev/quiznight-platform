@@ -130,6 +130,62 @@ describe("extended tasting settings", () => {
       ]),
     ).toBe(4);
   });
+  it("keeps matching answers linked after adding and rearranging coffees and samples", () => {
+    const c = newTastingConfig("match");
+    const answers = c.samples.map((s) => ({
+      sampleId: s.id,
+      coffeeId: s.coffeeId,
+    }));
+    const before = tastingScore(c, answers);
+    c.coffees.reverse();
+    c.samples.reverse().forEach((s, i) => {
+      s.label = String(i + 1);
+    });
+    c.coffees.push({
+      ...c.coffees[0],
+      id: crypto.randomUUID(),
+      name: "Extra reference coffee",
+    });
+    expect(tastingConfigSchema.safeParse(c).success).toBe(true);
+    expect(tastingScore(c, answers)).toBe(before);
+  });
+  it("keeps renamed/reordered choices linked and rejects a deleted correct choice", () => {
+    const c = newTastingConfig();
+    const q = {
+      id: "custom",
+      kind: "custom" as const,
+      label: "Variety",
+      enabled: true,
+      points: 4,
+      input: "buttons" as const,
+      options: [
+        { id: "gesha", label: "Gesha" },
+        { id: "bourbon", label: "Bourbon" },
+        { id: "caturra", label: "Caturra" },
+      ],
+    };
+    c.questions = [q];
+    c.coffees.forEach((coffee) => {
+      coffee.answers = { custom: "gesha" };
+    });
+    const answers = c.samples.map((s) => ({
+      sampleId: s.id,
+      responses: { custom: "gesha" },
+    }));
+    q.options.reverse();
+    q.options.find((o) => o.id === "gesha")!.label = "Geisha";
+    expect(tastingConfigSchema.safeParse(c).success).toBe(true);
+    expect(tastingScore(c, answers)).toBe(12);
+    q.options = q.options.filter((o) => o.id !== "gesha");
+    const validation = tastingConfigSchema.safeParse(c);
+    expect(validation.success).toBe(false);
+    if (!validation.success)
+      expect(
+        validation.error.issues.some((i) =>
+          i.message.includes("Choose a correct answer"),
+        ),
+      ).toBe(true);
+  });
 });
 
 describe("event question blocks", () => {

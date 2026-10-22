@@ -15,6 +15,8 @@ import { Brand, Modal, Notice } from "../ui";
 import { Login } from "../login";
 import { TastingForm } from "./tasting-form";
 import { TastingSettings } from "./tasting-settings";
+import { PhonePreview } from "./phone-preview";
+import { TastingPresentationPreview } from "./tasting-presentation-preview";
 export function TastingBuilder({ id }: { id?: string }) {
   const [config, setConfig] = useState<TastingConfig | null>(null),
     [eventId, setEventId] = useState(""),
@@ -24,6 +26,7 @@ export function TastingBuilder({ id }: { id?: string }) {
     [error, setError] = useState(""),
     [login, setLogin] = useState(false),
     [preview, setPreview] = useState(false),
+    [presentationPreview, setPresentationPreview] = useState(false),
     [previewState, setPreviewState] = useState<TastingState | null>(null),
     [ready, setReady] = useState(false);
   useEffect(() => {
@@ -154,6 +157,13 @@ export function TastingBuilder({ id }: { id?: string }) {
           Preview phone
         </button>
         <button
+          className="button secondary"
+          disabled={!config}
+          onClick={() => setPresentationPreview(true)}
+        >
+          Preview presentation
+        </button>
+        <button
           className="button primary"
           disabled={busy || !config}
           onClick={() => void save()}
@@ -185,33 +195,49 @@ export function TastingBuilder({ id }: { id?: string }) {
         </Modal>
       )}
       {preview && previewState && (
-        <Modal title="Participant preview" onClose={() => setPreview(false)}>
-          <div
-            className="tasting-phone-preview event-themed"
-            {...eventThemeProps(previewState.config.eventTheme)}
-          >
-            <TastingForm
-              key={previewState.id + previewState.openedAt}
-              state={previewState}
-              refresh={async () => {}}
-              storagePrefix="tasting-preview"
-              previewSubmit={async (answers) =>
-                setPreviewState((s) =>
-                  s
-                    ? {
-                        ...s,
-                        submittedCount: 1,
-                        entry: {
-                          ...s.entry!,
-                          answers,
-                          submittedAt: new Date().toISOString(),
-                        },
-                      }
-                    : s,
-                )
-              }
-            />
-          </div>
+        <Modal
+          title="Participant preview"
+          focusInput={false}
+          onClose={() => setPreview(false)}
+        >
+          <PhonePreview>
+            <div
+              className="tasting-phone-preview tasting-page event-themed"
+              {...eventThemeProps(previewState.config.eventTheme)}
+            >
+              <Brand linked={false} />
+              <TastingForm
+                key={previewState.id + previewState.openedAt}
+                state={previewState}
+                refresh={async () => {}}
+                storagePrefix="tasting-preview"
+                previewSubmit={async (answers) =>
+                  setPreviewState((s) =>
+                    s
+                      ? {
+                          ...s,
+                          submittedCount: 1,
+                          entry: {
+                            ...s.entry!,
+                            answers,
+                            submittedAt: new Date().toISOString(),
+                          },
+                        }
+                      : s,
+                  )
+                }
+              />
+            </div>
+          </PhonePreview>
+        </Modal>
+      )}
+      {presentationPreview && config && (
+        <Modal
+          title="Presentation preview"
+          focusInput={false}
+          onClose={() => setPresentationPreview(false)}
+        >
+          <TastingPresentationPreview config={config} title={title} />
         </Modal>
       )}
     </main>

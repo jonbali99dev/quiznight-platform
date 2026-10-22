@@ -289,13 +289,18 @@ test("tasting builder saves a clear matching setup and previews the real phone f
     page.getByRole("dialog", { name: "Participant preview" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Coffee for sample A", exact: true }),
+    page
+      .frameLocator(".tasting-phone-frame")
+      .getByRole("button", { name: "Coffee for sample A", exact: true }),
   ).toBeVisible();
   await page
+    .frameLocator(".tasting-phone-frame")
     .getByRole("button", { name: "Coffee reference", exact: true })
     .click();
   await expect(
-    page.getByRole("dialog", { name: "Coffee reference" }),
+    page
+      .frameLocator(".tasting-phone-frame")
+      .getByRole("dialog", { name: "Coffee reference" }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(
@@ -837,7 +842,9 @@ test("identification question editor saves distinct answer keys beside choices a
   await page
     .getByRole("button", { name: "Preview phone", exact: true })
     .click();
-  const preview = page.locator(".tasting-phone-preview");
+  const preview = page
+    .frameLocator(".tasting-phone-frame")
+    .locator(".tasting-phone-preview");
   await expect(preview).toHaveAttribute("data-event-theme", "halloween");
   await expect(preview.locator(".tasting-sample").first()).toHaveCSS(
     "background-color",
@@ -1049,7 +1056,9 @@ test("builder puts a once-only bonus block after a chosen sample and saves its p
   await page
     .getByRole("button", { name: "Preview phone", exact: true })
     .click();
-  const preview = page.locator(".tasting-phone-preview");
+  const preview = page
+    .frameLocator(".tasting-phone-frame")
+    .locator(".tasting-phone-preview");
   const headings = preview.locator(".tasting-sample > h2");
   await expect(headings).toHaveCount(4);
   for (const [index, name] of [
@@ -1254,7 +1263,9 @@ test("question blocks keep numbered text and choice questions together when rena
   await page
     .getByRole("button", { name: "Preview phone", exact: true })
     .click();
-  const preview = page.locator(".tasting-phone-preview");
+  const preview = page
+    .frameLocator(".tasting-phone-frame")
+    .locator(".tasting-phone-preview");
   const blocks = preview.getByRole("region", {
     name: "Coffee bonus",
     exact: true,
@@ -1724,4 +1735,116 @@ test("hidden tasting tabs make no automatic requests and resume with one refresh
   });
   await page.clock.runFor(1000);
   await expect.poll(() => requests).toBe(initial + 1);
+});
+
+test("creator reorders collapsed coffees safely and contains attribute controls", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/tastings/new?mode=identify");
+  await expect(
+    page.getByRole("button", { name: "Move sample B up", exact: true }),
+  ).toBeVisible();
+  const original = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("tasting-new-setup")!).config,
+  );
+  const closed = page.locator(".tasting-coffee-editor").nth(1);
+  await expect(closed).not.toHaveAttribute("open");
+  await closed
+    .getByRole("button", { name: "Move sample B up", exact: true })
+    .click();
+  const reordered = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("tasting-new-setup")!).config,
+  );
+  expect(reordered.samples.map((s: any) => s.id)).toEqual([
+    original.samples[1].id,
+    original.samples[0].id,
+    original.samples[2].id,
+  ]);
+  expect(reordered.samples.map((s: any) => s.coffeeId)).toEqual([
+    original.samples[1].coffeeId,
+    original.samples[0].coffeeId,
+    original.samples[2].coffeeId,
+  ]);
+  expect(reordered.samples.map((s: any) => s.label)).toEqual(["A", "B", "C"]);
+  expect(reordered.coffees).toEqual(original.coffees);
+  for (const width of [1280, 800, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page
+        .locator(".question-setting-row")
+        .evaluateAll((rows) =>
+          rows.every((row) => row.scrollWidth <= row.clientWidth + 1),
+        ),
+    ).toBe(true);
+  }
+  await page.screenshot({
+    path: "test-results/compact-tasting-controls.png",
+    fullPage: true,
+  });
+});
+
+test("creator previews presentation pages and a full themed mobile viewport without hosting", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const actions: string[] = [];
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    actions.push(r.request().postDataJSON().action);
+    return r.fulfill({ json: {} });
+  });
+  await page.goto("/tastings/new?mode=identify");
+  await page.getByRole("button", { name: "Halloween", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Preview presentation", exact: true })
+    .click();
+  const preview = page.getByRole("dialog", { name: "Presentation preview" });
+  await expect(
+    preview.getByText("Sample responses · nothing is submitted or saved."),
+  ).toBeVisible();
+  await preview
+    .getByRole("button", { name: "Coffee reveals", exact: true })
+    .click();
+  await expect(preview.locator(".coffee-result-card")).toHaveCount(3);
+  const stage = await preview
+    .getByRole("region", { name: "Tasting presentation" })
+    .boundingBox();
+  expect(stage!.width / stage!.height).toBeCloseTo(16 / 9, 2);
+  await page.screenshot({
+    path: "test-results/tasting-presentation-preview.png",
+  });
+  await preview.getByRole("button", { name: "Standings", exact: true }).click();
+  await expect(
+    preview.getByText("Page 1 / 2", { exact: true }).first(),
+  ).toBeVisible();
+  await preview.getByRole("button", { name: "Next page", exact: true }).click();
+  await expect(
+    preview.getByRole("listitem", { name: /^12\. Participant 12,/ }),
+  ).toBeVisible();
+  await preview.getByRole("button", { name: "Close", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Preview phone", exact: true })
+    .click();
+  const phone = page.frameLocator(".tasting-phone-frame");
+  await expect(phone.locator(".tasting-phone-preview")).toHaveAttribute(
+    "data-event-theme",
+    "halloween",
+  );
+  expect(
+    await phone.locator("body").evaluate((body) => ({
+      width: body.ownerDocument.defaultView!.innerWidth,
+      overflow: body.scrollWidth > body.clientWidth,
+    })),
+  ).toEqual({
+    width: await page
+      .locator(".tasting-phone-frame")
+      .evaluate((frame) => frame.clientWidth),
+    overflow: false,
+  });
+  await expect(phone.locator(".tasting-sample").first()).toHaveCSS(
+    "background-color",
+    "rgb(28, 27, 36)",
+  );
+  await page.screenshot({ path: "test-results/full-phone-theme-preview.png" });
+  expect(actions).toEqual([]);
 });
