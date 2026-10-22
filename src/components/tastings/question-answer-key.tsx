@@ -45,6 +45,27 @@ export function QuestionAnswerKey({
     else if (question.kind !== "altitude")
       onChange(coffee.id, { [question.kind]: answer });
   }
+  if (question.input === "text")
+    return question.marking === "unscored" ? (
+      <p className="small muted">
+        Optional written response. No points awarded.
+      </p>
+    ) : (
+      <label>
+        Accepted answers
+        <textarea
+          rows={4}
+          maxLength={2000}
+          value={value || ""}
+          onChange={(e) => choose(e.target.value)}
+          placeholder="One accepted answer per line"
+        />
+        <small>
+          Matches ignore capitalisation and extra spaces. Answers stay hidden
+          until reveal.
+        </small>
+      </label>
+    );
   return (
     <fieldset className="question-answer-key">
       <legend>Choices & correct answer</legend>

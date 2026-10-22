@@ -208,3 +208,103 @@ describe("event question blocks", () => {
       ).toBe(false);
   });
 });
+
+describe("stable question blocks and text marking", () => {
+  it("upgrades legacy grouping without changing question, sample or answer identities", async () => {
+    const { upgradeTastingConfig, questionBlocks } =
+      await import("../src/lib/tasting-questions");
+    const c = newTastingConfig();
+    c.questions = ["one", "two"].map((id) => ({
+      id,
+      kind: "custom",
+      label: id,
+      input: "buttons",
+      enabled: true,
+      points: 1,
+      scope: "event",
+      blockTitle: "Bonus",
+      afterSample: c.samples[0].id,
+      options: [
+        { id: "x", label: "X" },
+        { id: "y", label: "Y" },
+      ],
+    }));
+    c.eventAnswerKeys = { one: "x", two: "y" };
+    const next = upgradeTastingConfig(c);
+    expect(next.samples).toEqual(c.samples);
+    expect(next.eventAnswerKeys).toEqual(c.eventAnswerKeys);
+    expect(next.questions!.map((q) => q.id)).toEqual(["one", "two"]);
+    expect(next.questionBlocks).toHaveLength(1);
+    next.questionBlocks![0].title = "Renamed";
+    next.questionBlocks![0].afterSample = "start";
+    expect(questionBlocks(next)[0]).toMatchObject({
+      title: "Renamed",
+      afterSample: "start",
+      questions: [{ id: "one" }, { id: "two" }],
+    });
+    expect(upgradeTastingConfig(next)).toEqual(next);
+    expect(tastingConfigSchema.safeParse(next).success).toBe(true);
+  });
+  it.each(["match", "identify"] as const)(
+    "scores accepted text once in %s and never scores optional text",
+    (mode) => {
+      const c = newTastingConfig(mode);
+      c.questionBlocks = [{ id: "bonus", title: "Bonus", afterSample: "end" }];
+      c.questions = [
+        {
+          id: "written",
+          kind: "custom",
+          label: "Variety",
+          input: "text",
+          marking: "automatic",
+          enabled: true,
+          points: 7,
+          scope: "event",
+          blockId: "bonus",
+          options: [],
+        },
+        {
+          id: "feedback",
+          kind: "custom",
+          label: "Feedback",
+          input: "text",
+          marking: "unscored",
+          enabled: true,
+          points: 0,
+          scope: "event",
+          blockId: "bonus",
+          options: [],
+        },
+      ];
+      c.eventAnswerKeys = { written: "Gesha\nGeisha\nHeirloom variety" };
+      expect(tastingConfigSchema.safeParse(c).success).toBe(true);
+      expect(
+        tastingScore(c, [
+          {
+            sampleId: "event",
+            responses: {
+              written: "  HEIRLOOM   variety ",
+              feedback: "Anything",
+            },
+          },
+        ]),
+      ).toBe(7);
+      expect(
+        tastingScore(c, [
+          { sampleId: "event", responses: { written: "Gésha" } },
+        ]),
+      ).toBe(0);
+      expect(
+        tastingScore(c, [
+          { sampleId: "event", responses: { written: " Ｇｅｓｈａ " } },
+        ]),
+      ).toBe(7);
+      expect(submissionWarnings(publicTastingConfig(c), []).missing).toBe(
+        mode === "match" ? 4 : 1,
+      );
+      expect(publicTastingConfig(c)).not.toHaveProperty("eventAnswerKeys");
+      c.questions[1].points = 7;
+      expect(tastingConfigSchema.safeParse(c).success).toBe(false);
+    },
+  );
+});

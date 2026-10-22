@@ -1,4 +1,5 @@
 "use client";
+import { presentationPage } from "@/lib/tasting-results";
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Copy, Download, ExternalLink, Play } from "lucide-react";
@@ -201,6 +202,48 @@ function Dashboard({ id }: { id: string }) {
                   </button>
                 ))}
             </div>
+            {presentationPage(state).pages > 1 && (
+              <div className="row" aria-label="Presentation pages">
+                <button
+                  className="button secondary"
+                  disabled={busy || presentationPage(state).page === 0}
+                  onClick={() =>
+                    void task(async () => {
+                      await api("tasting_present", {
+                        id,
+                        section: state.presentationSection || "join",
+                        page: presentationPage(state).page - 1,
+                      });
+                    })
+                  }
+                >
+                  Previous page
+                </button>
+                <span>
+                  Page {presentationPage(state).page + 1} /{" "}
+                  {presentationPage(state).pages}
+                </span>
+                <button
+                  className="button secondary"
+                  disabled={
+                    busy ||
+                    presentationPage(state).page >=
+                      presentationPage(state).pages - 1
+                  }
+                  onClick={() =>
+                    void task(async () => {
+                      await api("tasting_present", {
+                        id,
+                        section: state.presentationSection || "join",
+                        page: presentationPage(state).page + 1,
+                      });
+                    })
+                  }
+                >
+                  Next page
+                </button>
+              </div>
+            )}
             <div className="tasting-host-actions">
               {state.status === "draft" && (
                 <button

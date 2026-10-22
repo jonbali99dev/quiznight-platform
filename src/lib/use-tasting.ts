@@ -81,10 +81,10 @@ export function useTasting(
         ? 30000
         : failures.current
           ? Math.min(30000, 3000 * 2 ** failures.current)
-          : s?.status === "revealed"
-            ? 60000
-            : role === "host" || role === "display" || s?.status === "draft"
-              ? 5000
+          : role === "host" || role === "display" || s?.status === "draft"
+            ? 5000
+            : s?.status === "revealed"
+              ? 60000
               : 15000;
       timer = setTimeout(tick, delay);
     };

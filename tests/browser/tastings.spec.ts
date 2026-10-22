@@ -794,9 +794,15 @@ test("identification question editor saves distinct answer keys beside choices a
   await page.goto("/tastings/new?mode=identify");
   await page.getByRole("button", { name: "Halloween", exact: true }).click();
   await page
+    .getByRole("button", { name: "Add question block", exact: true })
+    .click();
+  await page
     .getByRole("button", { name: "Add multiple-choice question", exact: true })
     .click();
   const dialog = page.getByRole("dialog");
+  await dialog
+    .getByRole("combobox", { name: "Question placement", exact: true })
+    .selectOption("sample");
   await dialog.getByLabel("Question label", { exact: true }).fill("Variety");
   await dialog.getByLabel("Choice 1", { exact: true }).fill("Gesha");
   await dialog.getByLabel("Choice 2", { exact: true }).fill("Bourbon");
@@ -936,12 +942,9 @@ test("tasting presentation orders stacked accuracy and net favourites with share
     r.fulfill({ json: current }),
   );
   await page.goto(`/tastings/${current.id}/display?token=preview`);
-  await expect(page.locator(".accuracy-column .badge")).toHaveText([
-    "Sample A",
-    "Sample B",
-    "Sample C",
-    "Sample D",
-  ]);
+  await expect(
+    page.locator(".coffee-reveal-grid .coffee-letter-tile"),
+  ).toHaveText(["A", "B", "C", "D"]);
   await expect(
     page.getByRole("img", {
       name: "Sample A: 9 correct, 3 incorrect, 12 submissions",
@@ -950,7 +953,7 @@ test("tasting presentation orders stacked accuracy and net favourites with share
   ).toBeVisible();
   // Measure settled bars, rather than the opening frame of the growth animation.
   await page
-    .locator(".accuracy-stack")
+    .locator(".coffee-proportion-bar > span")
     .first()
     .evaluate(async (element) => {
       await Promise.all(
@@ -958,17 +961,17 @@ test("tasting presentation orders stacked accuracy and net favourites with share
       );
     });
   const correct = await page
-    .locator(".accuracy-column")
+    .locator(".coffee-result-card")
     .first()
     .locator(".accuracy-correct")
     .boundingBox();
   const wrong = await page
-    .locator(".accuracy-column")
+    .locator(".coffee-result-card")
     .first()
     .locator(".accuracy-wrong")
     .boundingBox();
-  expect(correct!.y).toBeGreaterThan(wrong!.y);
-  await expect(page.locator(".accuracy-axis")).toContainText("15");
+  expect(correct!.x).toBeLessThan(wrong!.x);
+  expect(correct!.width / wrong!.width).toBeCloseTo(3, 1);
   await expect(
     page.getByText("Highest score wins · earliest submission breaks ties", {
       exact: true,
@@ -980,11 +983,11 @@ test("tasting presentation orders stacked accuracy and net favourites with share
   });
   current.presentationSection = "favourites";
   await page.reload();
-  await expect(page.locator(".favourite-grid .badge")).toHaveText([
-    "Sample A",
-    "Sample B",
-    "Sample D",
-    "Sample C",
+  await expect(page.locator(".favourite-grid .coffee-letter-tile")).toHaveText([
+    "A",
+    "B",
+    "D",
+    "C",
   ]);
   await expect(
     page.getByRole("img", { name: "Place 1", exact: true }),
@@ -1018,21 +1021,18 @@ test("builder puts a once-only bonus block after a chosen sample and saves its p
   });
   await page.goto("/tastings/new?mode=identify");
   await page
+    .getByRole("button", { name: "Add question block", exact: true })
+    .click();
+  await page
+    .getByRole("combobox", { name: "Block position", exact: true })
+    .selectOption({ label: "After sample A" });
+  await page
     .getByRole("button", { name: "Add multiple-choice question", exact: true })
     .click();
   const dialog = page.getByRole("dialog");
   await dialog
     .getByLabel("Question label", { exact: true })
     .fill("What is a coffee cherry?");
-  await dialog
-    .getByRole("combobox", { name: "Question placement", exact: true })
-    .selectOption("event");
-  await dialog
-    .getByLabel("Block title", { exact: true })
-    .fill("Bonus questions");
-  await dialog
-    .getByRole("combobox", { name: "Block position", exact: true })
-    .selectOption({ label: "After sample A" });
   await dialog.getByLabel("Choice 1", { exact: true }).fill("A fruit");
   await dialog.getByLabel("Choice 2", { exact: true }).fill("A leaf");
   await dialog
@@ -1068,7 +1068,10 @@ test("builder puts a once-only bonus block after a chosen sample and saves its p
   const q = saved.config.questions.find((q: any) => q.kind === "custom");
   expect(q).toMatchObject({
     scope: "event",
-    blockTitle: "Bonus questions",
+    blockId: saved.config.questionBlocks[0].id,
+  });
+  expect(saved.config.questionBlocks[0]).toMatchObject({
+    title: "Bonus questions",
     afterSample: saved.config.samples[0].id,
   });
   expect(q.sampleIds).toBeUndefined();
@@ -1177,3 +1180,430 @@ test("Halloween phone shows readable point bubbles, preserves one bonus answer a
     page.getByText("Correct: A fruit", { exact: true }),
   ).toBeVisible();
 });
+
+test("question blocks keep numbered text and choice questions together when renamed and moved", async ({
+  page,
+}) => {
+  await identity(page, "host", false);
+  let saved: any;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "tasting_setup_save") {
+      saved = payload.event;
+      return r.fulfill({ json: { ...saved, revision: 1 } });
+    }
+    return r.fulfill({ json: { decks: [], sessions: [], tastings: [] } });
+  });
+  await page.goto("/tastings/new?mode=match");
+  await expect(
+    page.getByRole("heading", { name: "Blind sample labels", exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Add question block", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Add multiple-choice question", exact: true })
+    .click();
+  let dialog = page.getByRole("dialog");
+  await dialog
+    .getByLabel("Question label", { exact: true })
+    .fill("Cherry colour?");
+  await dialog
+    .getByRole("checkbox", { name: "Correct answer: Option 1", exact: true })
+    .check();
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Add text question", exact: true })
+    .click();
+  dialog = page.getByRole("dialog");
+  await dialog
+    .getByLabel("Question label", { exact: true })
+    .fill("Name the variety");
+  await dialog
+    .getByRole("combobox", { name: "Marking", exact: true })
+    .selectOption("automatic");
+  await dialog.getByLabel("Points", { exact: true }).fill("5");
+  await dialog
+    .getByRole("textbox", { name: /^Accepted answers/ })
+    .fill("Gesha\nGeisha");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByLabel("Block title", { exact: true }).fill("Coffee bonus");
+  await page
+    .getByRole("combobox", { name: "Block position", exact: true })
+    .selectOption({ label: "After sample B" });
+  await page
+    .getByRole("button", { name: "Add text question", exact: true })
+    .click();
+  dialog = page.getByRole("dialog");
+  await dialog
+    .getByLabel("Question label", { exact: true })
+    .fill("Your impressions");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Move Name the variety up", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Preview phone", exact: true })
+    .click();
+  const preview = page.locator(".tasting-phone-preview");
+  const blocks = preview.getByRole("region", {
+    name: "Coffee bonus",
+    exact: true,
+  });
+  await expect(blocks.locator("ol > li")).toHaveCount(3);
+  await expect(blocks.locator("ol > li").first()).toContainText(
+    "Name the variety",
+  );
+  await expect(
+    blocks.getByText("Accepted answers", { exact: true }),
+  ).toHaveCount(0);
+  await blocks
+    .getByRole("textbox", { name: "Name the variety", exact: true })
+    .fill(" Geisha ");
+  await expect(
+    preview.getByRole("textbox", {
+      name: "Personal notes for sample A",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Save tasting", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  const block = saved.config.questionBlocks[0],
+    questions = saved.config.questions.filter(
+      (q: any) => q.blockId === block.id,
+    );
+  expect(questions.map((q: any) => q.label)).toEqual([
+    "Name the variety",
+    "Cherry colour?",
+    "Your impressions",
+  ]);
+  expect(block).toMatchObject({
+    title: "Coffee bonus",
+    afterSample: saved.config.samples[1].id,
+  });
+  expect(questions[0]).toMatchObject({
+    input: "text",
+    marking: "automatic",
+    points: 5,
+  });
+  expect(questions[2]).toMatchObject({
+    input: "text",
+    marking: "unscored",
+    points: 0,
+  });
+  expect(saved.config.eventAnswerKeys[questions[0].id]).toBe("Gesha\nGeisha");
+});
+
+test("fixed projector fits twelve to twenty coffees and pages cards and standings from host state", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    auth(player),
+  );
+  const current = state();
+  current.status = "revealed";
+  current.presentationSection = "coffees";
+  current.config.presentation = {
+    intro: "",
+    showJoin: true,
+    showProgress: true,
+    showCoffees: true,
+    showFavourites: true,
+    showStandings: true,
+    cardLayout: "fit",
+    footer: "Thanks for coming · Slurps Up",
+  };
+  current.config.samples = Array.from({ length: 20 }, (_, i) => ({
+    id: `sample-${i}`,
+    label: String(i + 1),
+  }));
+  current.summary = {
+    submitted: 25,
+    ratings: true,
+    samples: current.config.samples.map((s, i) => ({
+      ...s,
+      coffee: {
+        ...current.hostConfig!.coffees[i % 3],
+        name: "A detailed coffee name with a longer descriptor",
+        roaster: "Roaster with a very long name",
+        processingDescription:
+          "An extended processing description which needs to fit in a compact card",
+      },
+      correct: 20,
+      total: 25,
+      positive: 4,
+      negative: 1,
+      net: 3,
+      attributes: [
+        {
+          label: "Fermentation",
+          answer: "None / traditional",
+          correct: 20,
+          total: 25,
+        },
+      ],
+    })),
+  };
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({ json: current }),
+  );
+  const allSamples = [...current.config.samples],
+    allResults = [...current.summary.samples];
+  for (const count of [12, 16, 20]) {
+    current.config.samples = allSamples.slice(0, count);
+    current.summary.samples = allResults.slice(0, count);
+    for (const viewport of [
+      { width: 1280, height: 720 },
+      { width: 800, height: 600 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`/tastings/${current.id}/display?token=preview`);
+      await expect(
+        page.locator(".coffee-reveal-grid .coffee-result-card"),
+      ).toHaveCount(count);
+      const stage = await page.locator(".tasting-stage").boundingBox();
+      expect(stage!.width / stage!.height).toBeCloseTo(16 / 9, 2);
+      expect(stage!.height).toBeLessThanOrEqual(viewport.height + 1);
+      const overflow = await page
+        .locator(".coffee-reveal-grid .coffee-result-card")
+        .evaluateAll(
+          (cards) =>
+            cards.filter((c) => c.scrollHeight > c.clientHeight + 2).length,
+        );
+      expect(overflow).toBe(0);
+      const paragraphHeights = await page
+        .locator(".coffee-reveal-grid .coffee-result-card p")
+        .evaluateAll((items) =>
+          items.map((p) => p.getBoundingClientRect().height),
+        );
+      expect(paragraphHeights.every((h) => h > 1)).toBe(true);
+      await expect(
+        page.getByText("Thanks for coming · Slurps Up", { exact: true }),
+      ).toBeVisible();
+    }
+  }
+  await page.screenshot({ path: "test-results/projector-twenty-coffees.png" });
+  current.config.presentation.cardLayout = "paged";
+  current.config.presentation.cardsPerPage = 4;
+  current.presentationPage = 1;
+  await page.reload();
+  await expect(
+    page.locator(".coffee-reveal-grid .coffee-letter-tile"),
+  ).toHaveText(["5", "6", "7", "8"]);
+  await expect(page.getByText("Page 2 / 5", { exact: true })).toBeVisible();
+  current.presentationSection = "standings";
+  current.standings = Array.from({ length: 25 }, (_, i) => ({
+    id: `person-${i}`,
+    name: `Person ${i + 1}`,
+    rank: i + 1,
+    score: 25 - i,
+    elapsedMs: 1000,
+    submittedAt: new Date().toISOString(),
+  }));
+  current.presentationPage = 2;
+  await page.reload();
+  await expect(page.locator(".standings > div")).toHaveCount(5);
+  await expect(
+    page.getByRole("listitem", { name: /^25\. Person 25,/ }),
+  ).toBeVisible();
+  await expect(page.getByText("Page 3 / 3", { exact: true })).toBeVisible();
+});
+
+test("identification personal notes are one line, private and switchable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await identity(page, "player");
+  const current = state("identify");
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({ json: current }),
+  );
+  await page.goto("/tasting/T12345");
+  const notes = page.getByRole("textbox", {
+    name: "Personal notes for sample A",
+    exact: true,
+  });
+  await notes.fill("Floral");
+  expect((await notes.boundingBox())!.height).toBeLessThan(60);
+  await page.reload();
+  await expect(notes).toHaveValue("Floral");
+  current.config.personalNotes = false;
+  await page.reload();
+  await expect(notes).toHaveCount(0);
+});
+
+test("host page controls update the revealed projector through compact polling", async ({
+  page,
+  context,
+}) => {
+  await context.addInitScript(
+    ({ h, d }) => {
+      localStorage.setItem("slurpsup-host", JSON.stringify(h));
+      localStorage.setItem("slurpsup-display", JSON.stringify(d));
+    },
+    { h: auth(host), d: auth(player) },
+  );
+  const current = state();
+  current.owner = true;
+  current.status = "revealed";
+  current.presentationSection = "coffees";
+  current.presentationPage = 0;
+  current.config.presentation = {
+    intro: "",
+    showJoin: true,
+    showProgress: true,
+    showCoffees: true,
+    showFavourites: true,
+    showStandings: true,
+    cardLayout: "paged",
+    cardsPerPage: 4,
+  };
+  current.config.samples = Array.from({ length: 6 }, (_, i) => ({
+    id: `sample-${i}`,
+    label: String(i + 1),
+  }));
+  current.summary = {
+    submitted: 1,
+    samples: current.config.samples.map((s) => ({
+      ...s,
+      coffee: current.hostConfig!.coffees[0],
+      attributes: [],
+      correct: 1,
+      total: 1,
+      positive: 0,
+      negative: 0,
+      net: 0,
+    })),
+  };
+  const commands: any[] = [];
+  let pulses = 0;
+  await context.route("**/auth/v1/user", (r) => r.fulfill({ json: host }));
+  await context.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "identity") return r.fulfill({ json: { host: true } });
+    if (action === "tasting_present") {
+      commands.push(payload);
+      current.presentationSection = payload.section;
+      current.presentationPage = payload.page || 0;
+      current.revision++;
+      return r.fulfill({ json: { ok: true } });
+    }
+    if (action === "tasting_pulse") {
+      pulses++;
+      return r.fulfill({
+        json: {
+          revision: current.revision,
+          status: current.status,
+          entryCount: current.entryCount,
+          submittedCount: current.submittedCount,
+          submitted: false,
+        },
+      });
+    }
+    return r.fulfill({ json: current });
+  });
+  await page.goto(`/tastings/${current.id}`);
+  const display = await context.newPage();
+  await display.goto(`/tastings/${current.id}/display?token=preview`);
+  await expect(
+    display.locator(".coffee-reveal-grid .coffee-letter-tile"),
+  ).toHaveText(["1", "2", "3", "4"]);
+  await page.getByRole("button", { name: "Next page", exact: true }).click();
+  await expect(page.getByText("Page 2 / 2", { exact: true })).toBeVisible();
+  await expect(
+    display.locator(".coffee-reveal-grid .coffee-letter-tile"),
+  ).toHaveText(["5", "6"], { timeout: 8000 });
+  expect(commands).toEqual([{ id: current.id, section: "coffees", page: 1 }]);
+  expect(pulses).toBeGreaterThan(0);
+  await display.close();
+});
+
+for (const mode of ["match", "identify"] as const) {
+  test(`${mode} phone results keep the answer form without venue cards`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await identity(page, "player");
+    const current = state(mode);
+    current.status = "revealed";
+    current.presentationSection = "coffees";
+    current.entry = {
+      ...current.entry!,
+      submittedAt: new Date().toISOString(),
+      score: 7,
+      answers: current.config.samples.map((s) => ({
+        sampleId: s.id,
+        coffeeId: current.hostConfig!.coffees[0].id,
+        process: "washed",
+      })),
+    };
+    current.standings = [
+      {
+        id: player.id,
+        name: "Sam",
+        rank: 1,
+        score: 7,
+        elapsedMs: 125000,
+        submittedAt: current.entry.submittedAt!,
+      },
+    ];
+    current.reveal = current.config.samples.map((s, i) => ({
+      sampleId: s.id,
+      coffee: current.hostConfig!.coffees[i],
+      country: "231",
+      continent: "Africa",
+      altitude: "higher",
+      answers: { process: "washed", fermentation: "traditional" },
+    }));
+    // Even a cached/older API response containing aggregate results must not mount venue UI.
+    current.summary = {
+      submitted: 1,
+      ratings: true,
+      samples: current.config.samples.map((s, i) => ({
+        ...s,
+        coffee: current.hostConfig!.coffees[i],
+        attributes: [],
+        correct: 1,
+        total: 1,
+        positive: 1,
+        negative: 0,
+        net: 1,
+      })),
+    };
+    await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+      r.fulfill({ json: current }),
+    );
+    await page.goto("/tasting/T12345");
+    await expect(
+      page.getByRole("heading", { name: "Results", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText(/Your score: 7 points/)).toBeVisible();
+    await expect(page.locator(".tasting-rankings li")).toHaveCount(1);
+    await expect(page.locator(".tasting-sample")).toHaveCount(3);
+    await expect(
+      page.locator(
+        ".coffee-results, .tasting-stage, .projector-results, .favourite-grid, .coffee-reveal-grid",
+      ),
+    ).toHaveCount(0);
+    if (mode === "identify") {
+      await expect(
+        page.getByText("Correct: Washed", { exact: true }),
+      ).toHaveCount(3);
+      await expect(page.getByRole("radio").first()).toBeDisabled();
+    } else
+      await expect(
+        page.getByRole("button", { name: "Coffee for sample A", exact: true }),
+      ).toBeDisabled();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: `test-results/${mode}-phone-results.png`,
+      fullPage: true,
+    });
+  });
+}

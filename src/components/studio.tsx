@@ -156,7 +156,7 @@ export function Studio() {
   return (
     <div className="studio">
       <aside className="sidebar">
-        <Brand />
+        <Brand creator />
         <nav>
           <button
             className={tab === "decks" ? "active" : ""}

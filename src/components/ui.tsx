@@ -1,13 +1,17 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Coffee, X } from "lucide-react";
-export function Brand({ linked = true }: { linked?: boolean }) {
+export function Brand({
+  linked = true,
+  creator = false,
+}: {
+  linked?: boolean;
+  creator?: boolean;
+}) {
   const content = (
     <>
       <span className="brand-symbol" aria-hidden="true" />
-      <span>
-        SlurpsUp<small>STUDIO</small>
-      </span>
+      <span>SlurpsUp{creator && <small>CREATOR</small>}</span>
     </>
   );
   return linked ? (
