@@ -377,11 +377,27 @@ function TastingAnswers({
     };
     const correct =
       q.scope === "event" && state.status === "revealed"
-        ? q.options.find((o) => o.id === state.eventAnswerKeys?.[q.id])
+        ? q.input === "text" &&
+          q.marking !== "unscored" &&
+          state.eventAnswerKeys?.[q.id]
+          ? { label: state.eventAnswerKeys[q.id].split("\n").join(" / ") }
+          : q.options.find((o) => o.id === state.eventAnswerKeys?.[q.id])
         : undefined;
     return (
       <div className="tasting-question-field" key={q.id}>
-        {q.input === "select" ? (
+        {q.input === "text" ? (
+          <label>
+            {q.label}
+            {q.marking === "unscored" && <small>Optional · unscored</small>}
+            <textarea
+              rows={2}
+              maxLength={1000}
+              value={value}
+              disabled={!open || busy}
+              onChange={(e) => change(e.target.value)}
+            />
+          </label>
+        ) : q.input === "select" ? (
           <label className="tasting-origin">
             {q.label}
             <select
@@ -416,11 +432,15 @@ function TastingAnswers({
       .map((block) => (
         <section
           className="tasting-sample tasting-bonus"
-          key={`${afterSample}:${block.title}`}
+          key={block.id}
           aria-label={block.title}
         >
           <h2>{block.title}</h2>
-          {block.questions.map((q) => renderQuestion(q, eventResponseId))}
+          <ol className="participant-block-questions">
+            {block.questions.map((q) => (
+              <li key={q.id}>{renderQuestion(q, eventResponseId)}</li>
+            ))}
+          </ol>
         </section>
       ));
   }
@@ -588,16 +608,6 @@ function TastingAnswers({
                       disabled={!open || busy}
                       onChange={(id) => update(sample.id, "coffeeId", id)}
                     />
-                    <textarea
-                      rows={3}
-                      maxLength={2000}
-                      value={notes[sample.id] || ""}
-                      placeholder="Personal notes"
-                      aria-label={`Personal notes for sample ${sample.label}`}
-                      onChange={(e) =>
-                        setNotes((n) => ({ ...n, [sample.id]: e.target.value }))
-                      }
-                    />
                   </>
                 ) : (
                   <>
@@ -605,6 +615,19 @@ function TastingAnswers({
                       renderQuestion(q, sample.id, sample.altitudeThreshold),
                     )}
                   </>
+                )}
+                {config.personalNotes !== false && (
+                  <input
+                    className="tasting-personal-note"
+                    type="text"
+                    maxLength={2000}
+                    value={notes[sample.id] || ""}
+                    placeholder="Personal notes"
+                    aria-label={`Personal notes for sample ${sample.label}`}
+                    onChange={(e) =>
+                      setNotes((n) => ({ ...n, [sample.id]: e.target.value }))
+                    }
+                  />
                 )}
                 {reveal && (
                   <div className="sample-reveal">

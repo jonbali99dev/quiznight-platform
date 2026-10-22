@@ -72,7 +72,7 @@ export const questionSchema = z.object({
   label: z.string().trim().min(1).max(160),
   enabled: z.boolean(),
   points: z.number().int().min(0).max(1000),
-  input: z.enum(["buttons", "select"]),
+  input: z.enum(["buttons", "select", "text"]),
   options: z
     .array(
       z.object({
@@ -83,6 +83,8 @@ export const questionSchema = z.object({
     .max(60),
   sampleIds: z.array(z.string().uuid()).max(30).optional(),
   scope: z.enum(["sample", "event"]).optional(),
+  blockId: z.string().min(1).max(100).optional(),
+  marking: z.enum(["automatic", "unscored"]).optional(),
   blockTitle: z.string().trim().min(1).max(80).optional(),
   afterSample: z
     .union([z.enum(["start", "end"]), z.string().uuid()])
@@ -183,31 +185,71 @@ export function sampleQuestions(
 }
 // Reserved answer group in the existing atomic form submission; never a coffee ID.
 export const eventResponseId = "event";
+export const questionBlockSchema = z.object({
+  id: z.string().min(1).max(100),
+  title: z.string().trim().min(1).max(80),
+  afterSample: z.union([z.enum(["start", "end"]), z.string().uuid()]),
+});
+export type QuestionBlock = z.infer<typeof questionBlockSchema>;
 export function eventQuestions(config: PublicTastingConfig | TastingConfig) {
-  return config.mode === "identify"
-    ? questionSet(config).filter((q) => q.enabled && q.scope === "event")
-    : [];
+  return questionSet(config).filter((q) => q.enabled && q.scope === "event");
 }
-export function questionBlocks(config: PublicTastingConfig | TastingConfig) {
-  const blocks: {
-    title: string;
-    afterSample: string;
-    questions: TastingQuestion[];
-  }[] = [];
-  for (const q of eventQuestions(config)) {
+/** Read old title-based blocks without changing question or sample identities. */
+export function blockSettings(config: PublicTastingConfig | TastingConfig) {
+  const blocks = [...(config.questionBlocks || [])];
+  const questions = questionSet(config).map((q) => {
+    if (q.scope !== "event" || q.blockId) return q;
     const title = q.blockTitle || "Bonus questions";
     const afterSample =
       q.afterSample === "start" ||
       config.samples.some((s) => s.id === q.afterSample)
         ? q.afterSample!
         : "end";
-    const block = blocks.find(
+    let block = blocks.find(
       (b) => b.title === title && b.afterSample === afterSample,
     );
-    if (block) block.questions.push(q);
-    else blocks.push({ title, afterSample, questions: [q] });
-  }
-  return blocks;
+    if (!block) {
+      block = { id: `legacy:${q.id}`, title, afterSample };
+      blocks.push(block);
+    }
+    return { ...q, blockId: block.id };
+  });
+  return { questionBlocks: blocks, questions };
+}
+export function upgradeTastingConfig(config: TastingConfig): TastingConfig {
+  return { ...config, ...blockSettings(config) };
+}
+export function questionBlocks(config: PublicTastingConfig | TastingConfig) {
+  const normalized = blockSettings(config);
+  return normalized.questionBlocks
+    .map((b) => ({
+      ...b,
+      questions: normalized.questions.filter(
+        (q) => q.enabled && q.scope === "event" && q.blockId === b.id,
+      ),
+    }))
+    .filter((b) => b.questions.length > 0);
+}
+export function textMatches(
+  value: string | undefined,
+  accepted: string | undefined,
+) {
+  const normalize = (v: string) =>
+    v.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+  return (
+    !!value?.trim() &&
+    !!accepted
+      ?.split("\n")
+      .some((key) => key.trim() && normalize(key) === normalize(value))
+  );
+}
+export function isCorrect(
+  q: TastingQuestion,
+  value: string | undefined,
+  key: string | undefined,
+) {
+  if (q.marking === "unscored") return false;
+  return q.input === "text" ? textMatches(value, key) : !!key && value === key;
 }
 export function questionAnswer(q: TastingQuestion, answer?: TastingAnswer) {
   return (

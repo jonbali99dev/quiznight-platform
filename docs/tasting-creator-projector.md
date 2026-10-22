@@ -1,0 +1,11 @@
+# Tasting creator and projector update
+
+Question blocks have stable IDs, ordered questions and a placement relative to sample IDs. Moving or renaming a block keeps its questions together. New questions default to a detached block; existing per-sample questions remain supported. Event questions work in both matching and identification events. Written questions support accepted answers (one per line, case/whitespace/Unicode normalisation) or optional unscored responses. Keys stay private until reveal.
+
+The creator combines sample ordering, labels and coffee editing. Reordering relabels samples in order while preserving IDs, coffee links and saved colours. Legacy duplicate coffee mappings and unused reference coffees are retained. Quiz attributes, theme, notes and presentation options live on the right. Personal notes remain local to the device.
+
+Projectors use a fixed, square-cornered 16:9 stage with a safe footer and optional footer text. Reveal cards show sample letters, coffee details and correct/incorrect proportions. Fit mode is tuned for 12–20 cards (four columns up to 16, five up to 20); paged mode uses 4, 6 or 9 cards. The existing host controls synchronise section/page changes; standings page after ten entries. Section/page changes use existing compact polling: host/projector every five seconds; participant result views every minute. No per-answer requests. Fit mode truncates long metadata in dense grids; use paged mode to give each coffee more room.
+
+Compatibility: additive migration normalises title-based legacy blocks only in reusable setups and draft hosted runs, increments their revisions, and preserves question/sample/coffee IDs and answer keys. Started runs retain their saved scoring configuration. Runtime readers support legacy blocks without requiring a save. New configuration fields are optional. Previous app release: 89bc95be770aacc596bfbaaf948b1592058d7b39. Apply migration before releasing clients; application rollback preserves database additions but the older creator cannot edit new text questions.
+
+Verification: unit contracts, isolated Postgres migration/RPC suites, production build and mocked host/participant/projector browser checks. These do not establish physical projector, real-phone or venue-network reliability.

@@ -1,4 +1,8 @@
-import type { TastingResults } from "./tasting";
+import type {
+  PublicTastingConfig,
+  TastingResults,
+  TastingState,
+} from "./tasting";
 type Sample = TastingResults["samples"][number];
 function ordinal(label: string) {
   if (/^\d+$/.test(label)) return Number(label);
@@ -47,5 +51,40 @@ export function accuracyScale(samples: Sample[]) {
       { length: Math.round(ceiling / step) + 1 },
       (_, i) => i * step,
     ),
+  };
+}
+
+export function presentationPages(
+  config: PublicTastingConfig,
+  section: string,
+  standingsCount: number,
+) {
+  if (section === "standings")
+    return Math.max(1, Math.ceil(standingsCount / 10));
+  return ["coffees", "favourites"].includes(section) &&
+    config.presentation?.cardLayout === "paged"
+    ? Math.max(
+        1,
+        Math.ceil(
+          config.samples.length / (config.presentation.cardsPerPage || 6),
+        ),
+      )
+    : 1;
+}
+export function presentationPage(
+  state: Pick<
+    TastingState,
+    "config" | "presentationSection" | "presentationPage" | "standings"
+  >,
+  section = state.presentationSection || "join",
+) {
+  const pages = presentationPages(
+    state.config,
+    section,
+    state.standings.length,
+  );
+  return {
+    page: Math.max(0, Math.min(pages - 1, state.presentationPage || 0)),
+    pages,
   };
 }

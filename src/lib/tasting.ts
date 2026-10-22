@@ -3,6 +3,8 @@ import type { Standing } from "./model";
 import { eventThemeIdSchema } from "./event-themes";
 import {
   questionSchema,
+  questionBlockSchema,
+  isCorrect,
   sampleQuestions,
   questionAnswer,
   correctAnswer,
@@ -59,9 +61,11 @@ export const tastingConfigSchema = z
   .object({
     eventTheme: eventThemeIdSchema.optional(),
     questions: z.array(questionSchema).max(20).optional(),
+    questionBlocks: z.array(questionBlockSchema).max(20).optional(),
+    personalNotes: z.boolean().optional(),
     ratings: z.boolean().optional(),
     eventAnswerKeys: z
-      .record(z.string().min(1).max(80), z.string().max(80))
+      .record(z.string().min(1).max(80), z.string().max(2000))
       .optional(),
     choiceDetails: z
       .object({
@@ -74,6 +78,11 @@ export const tastingConfigSchema = z
     presentation: z
       .object({
         intro: z.string().max(2000),
+        cardLayout: z.enum(["fit", "paged"]).optional(),
+        cardsPerPage: z
+          .union([z.literal(4), z.literal(6), z.literal(9)])
+          .optional(),
+        footer: z.string().max(300).optional(),
         showJoin: z.boolean(),
         showProgress: z.boolean(),
         showCoffees: z.boolean(),
@@ -114,6 +123,22 @@ export const tastingConfigSchema = z
         code: "custom",
         message: "Use answer keys for event questions only",
       });
+    if (v.questionBlocks) {
+      if (
+        new Set(v.questionBlocks.map((b) => b.id)).size !==
+          v.questionBlocks.length ||
+        v.questionBlocks.some(
+          (b) =>
+            !["start", "end", ...v.samples.map((s) => s.id)].includes(
+              b.afterSample,
+            ),
+        )
+      )
+        ctx.addIssue({
+          code: "custom",
+          message: "Choose unique blocks with available positions",
+        });
+    }
     if (v.questions) {
       if (new Set(v.questions.map((q) => q.id)).size !== v.questions.length)
         ctx.addIssue({ code: "custom", message: "Use unique question IDs" });
@@ -123,6 +148,31 @@ export const tastingConfigSchema = z
           message: "Enable at least one question",
         });
       for (const q of v.questions) {
+        if (
+          q.blockId &&
+          (q.scope !== "event" ||
+            !v.questionBlocks?.some((b) => b.id === q.blockId))
+        )
+          ctx.addIssue({
+            code: "custom",
+            message: "Choose an available question block",
+          });
+        if (q.marking && q.input !== "text")
+          ctx.addIssue({
+            code: "custom",
+            message: "Marking modes apply to written questions",
+          });
+        if (
+          q.input === "text" &&
+          (q.scope !== "event" ||
+            q.kind !== "custom" ||
+            !q.marking ||
+            (q.marking === "unscored" && q.points !== 0))
+        )
+          ctx.addIssue({
+            code: "custom",
+            message: "Choose automatic or unscored text for an event block",
+          });
         if (q.scope === "event") {
           if (
             q.kind !== "custom" ||
@@ -138,7 +188,10 @@ export const tastingConfigSchema = z
             });
           if (
             q.enabled &&
-            !q.options.some((o) => o.id === v.eventAnswerKeys?.[q.id])
+            q.marking !== "unscored" &&
+            (q.input === "text"
+              ? !v.eventAnswerKeys?.[q.id]?.trim()
+              : !q.options.some((o) => o.id === v.eventAnswerKeys?.[q.id]))
           )
             ctx.addIssue({
               code: "custom",
@@ -146,7 +199,7 @@ export const tastingConfigSchema = z
             });
         }
         if (
-          q.options.length < 2 ||
+          (q.input !== "text" && q.options.length < 2) ||
           new Set(q.options.map((o) => o.id)).size !== q.options.length
         )
           ctx.addIssue({
@@ -313,6 +366,7 @@ export type TastingState = {
   shareToken?: string;
   shareNames?: boolean;
   presentationSection?: string;
+  presentationPage?: number;
 };
 export type TastingResults = {
   ratings?: boolean;
@@ -470,8 +524,11 @@ export function tastingScore(
   const bonus = eventQuestions(config).reduce(
     (n, q) =>
       n +
-      (config.eventAnswerKeys?.[q.id] &&
-      questionAnswer(q, eventAnswer) === config.eventAnswerKeys[q.id]
+      (isCorrect(
+        q,
+        questionAnswer(q, eventAnswer),
+        config.eventAnswerKeys?.[q.id],
+      )
         ? q.points
         : 0),
     0,
@@ -502,6 +559,7 @@ export function submissionWarnings(
 ) {
   let missing = eventQuestions(config).filter(
     (q) =>
+      q.marking !== "unscored" &&
       !questionAnswer(
         q,
         answers.find((a) => a.sampleId === eventResponseId),

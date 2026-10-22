@@ -1,4 +1,5 @@
 "use client";
+import { upgradeTastingConfig } from "@/lib/tasting-questions";
 import { eventThemeProps } from "@/lib/event-themes";
 import { useEffect, useState } from "react";
 import { api, client } from "@/lib/supabase";
@@ -10,7 +11,7 @@ import {
   type TastingSetup,
   type TastingState,
 } from "@/lib/tasting";
-import { Modal, Notice } from "../ui";
+import { Brand, Modal, Notice } from "../ui";
 import { Login } from "../login";
 import { TastingForm } from "./tasting-form";
 import { TastingSettings } from "./tasting-settings";
@@ -32,7 +33,7 @@ export function TastingBuilder({ id }: { id?: string }) {
         if (id) {
           const s = await api<TastingSetup>("tasting_setup_get", { id });
           if (active) {
-            setConfig(s.config);
+            setConfig(upgradeTastingConfig(s.config));
             setTitle(s.title);
             setRevision(s.revision);
             setEventId(s.id);
@@ -140,6 +141,7 @@ export function TastingBuilder({ id }: { id?: string }) {
   return (
     <main className="tasting-builder">
       <header className="tasting-toolbar">
+        <Brand creator />
         <a href="/" className="button secondary">
           Back
         </a>
