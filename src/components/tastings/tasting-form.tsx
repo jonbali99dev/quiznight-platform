@@ -1,6 +1,12 @@
 "use client";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { BookOpen, Check, ChevronDown } from "lucide-react";
+import {
+  publishedKey,
+  questionOutcome,
+  sampleReview,
+  type AnswerOutcome,
+} from "@/lib/tasting-review";
 import { api } from "@/lib/supabase";
 import {
   coffeeColor,
@@ -118,8 +124,10 @@ function CoffeeChoice({
   coffees,
   disabled,
   onChange,
+  outcome,
 }: {
   sample: string;
+  outcome?: AnswerOutcome;
   details?: {
     roaster: boolean;
     name: boolean;
@@ -165,7 +173,8 @@ function CoffeeChoice({
         aria-expanded={open}
         disabled={disabled}
         style={{
-          background: coffee ? coffeeColor(coffee.id, coffees) : undefined,
+          background:
+            !outcome && coffee ? coffeeColor(coffee.id, coffees) : undefined,
         }}
         onClick={() => setOpen(true)}
       >
@@ -220,14 +229,27 @@ function CoffeeChoice({
     </>
   );
 }
+function AnswerFeedback({ outcome }: { outcome: AnswerOutcome }) {
+  return (
+    <span className="answer-feedback" data-outcome={outcome} role="status">
+      {outcome === "correct"
+        ? "✓ Correct"
+        : outcome === "incorrect"
+          ? "✕ Incorrect"
+          : "No answer"}
+    </span>
+  );
+}
 function RadioAnswers({
   legend,
   values,
   value,
   disabled,
   onChange,
+  outcome,
 }: {
   legend: string;
+  outcome?: AnswerOutcome;
   values: { id: string; label: string }[];
   value?: string;
   disabled: boolean;
@@ -242,6 +264,7 @@ function RadioAnswers({
           <label
             key={option.id}
             className={value === option.id ? "chosen" : ""}
+            data-outcome={value === option.id ? outcome : undefined}
           >
             <input
               type="radio"
@@ -375,19 +398,15 @@ function TastingAnswers({
           value,
         );
     };
-    const revealedKey =
-      state.status === "revealed"
-        ? q.scope === "event"
-          ? state.eventAnswerKeys?.[q.id]
-          : state.reveal?.find((sample) => sample.sampleId === sampleId)
-              ?.answers?.[q.id]
-        : undefined;
+    const revealedKey = publishedKey(state, q, sampleId);
+    const outcome = questionOutcome(state, q, sampleId, answer);
     const correct =
       q.input === "text" && q.marking !== "unscored" && revealedKey
         ? { label: revealedKey.split("\n").join(" / ") }
         : options.find((o) => o.id === revealedKey);
     return (
-      <div className="tasting-question-field" key={q.id}>
+      <div className="tasting-question-field" key={q.id} data-outcome={outcome}>
+        {outcome && <AnswerFeedback outcome={outcome} />}
         {q.input === "text" ? (
           <label>
             {q.label}
@@ -419,6 +438,7 @@ function TastingAnswers({
         ) : (
           <RadioAnswers
             legend={q.label}
+            outcome={outcome}
             values={options}
             value={value}
             disabled={!open || busy}
@@ -527,7 +547,6 @@ function TastingAnswers({
             serverTime={state.serverTime}
             onExpire={() => {
               setExpired(true);
-              void refresh();
             }}
           />
         )}
@@ -591,10 +610,19 @@ function TastingAnswers({
         {renderBlocks("start")}
         {config.samples.map((sample) => {
           const a = actualAnswers.find((a) => a.sampleId === sample.id),
-            reveal = state.reveal?.find((r) => r.sampleId === sample.id);
+            reveal = state.reveal?.find((r) => r.sampleId === sample.id),
+            review = sampleReview(state, sample.id, a);
           return (
             <Fragment key={sample.id}>
-              <section className="tasting-sample">
+              <section className="tasting-sample" data-review={Boolean(review)}>
+                {review && (
+                  <p
+                    className="sample-review-total"
+                    aria-label={`Sample ${sample.label}: ${review.correct} of ${review.total} correct`}
+                  >
+                    {review.correct} / {review.total} correct
+                  </p>
+                )}
                 <RatingControls id={sample.id} label={sample.label} />
                 <h2>
                   <span aria-hidden="true">{sample.label}</span>Sample{" "}
@@ -602,14 +630,31 @@ function TastingAnswers({
                 </h2>
                 {config.mode === "match" ? (
                   <>
-                    <CoffeeChoice
-                      sample={sample.label}
-                      details={config.choiceDetails}
-                      selected={a?.coffeeId}
-                      coffees={config.coffees}
-                      disabled={!open || busy}
-                      onChange={(id) => update(sample.id, "coffeeId", id)}
-                    />
+                    <div
+                      className="tasting-match-response"
+                      data-outcome={
+                        review && "outcome" in review
+                          ? review.outcome
+                          : undefined
+                      }
+                    >
+                      {review && "outcome" in review && (
+                        <AnswerFeedback outcome={review.outcome!} />
+                      )}
+                      <CoffeeChoice
+                        sample={sample.label}
+                        outcome={
+                          review && "outcome" in review
+                            ? review.outcome
+                            : undefined
+                        }
+                        details={config.choiceDetails}
+                        selected={a?.coffeeId}
+                        coffees={config.coffees}
+                        disabled={!open || busy}
+                        onChange={(id) => update(sample.id, "coffeeId", id)}
+                      />
+                    </div>
                   </>
                 ) : (
                   <>

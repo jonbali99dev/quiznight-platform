@@ -1482,7 +1482,7 @@ test("replacement phone redeems recovery privately and uses lightweight progress
     "src",
     "/avatars/face-07.svg",
   );
-  await expect.poll(() => pulses, { timeout: 6000 }).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => pulses, { timeout: 8000 }).toBeGreaterThanOrEqual(2);
   expect(states).toBe(1);
   expect(recoveries).toBe(1);
 });
@@ -1701,7 +1701,14 @@ test("SVG sponsor logos upload as bounded WebP and sit in a reserved corner", as
   await page.route("**/storage/v1/object/**", (r) => {
     if (r.request().url().includes("/sign/") && r.request().method() === "POST")
       return r.fulfill({
-        json: { signedURL: "/object/sign/quiz-media/logo.webp?token=test" },
+        json: r
+          .request()
+          .postDataJSON()
+          .paths.map((path: string) => ({
+            path,
+            error: null,
+            signedURL: `/object/sign/quiz-media/${path}?token=test`,
+          })),
       });
     if (r.request().method() === "POST") {
       uploads++;

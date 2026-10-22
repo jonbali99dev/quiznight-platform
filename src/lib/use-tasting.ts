@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { stagger, tastingPollMs, wakeDelay } from "./request-timing";
 import { api, ensurePlayer } from "./supabase";
 import type { TastingState } from "./tasting";
 export function useTasting(
@@ -74,30 +75,35 @@ export function useTasting(
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       if (stopped) return;
-      if (navigator.onLine) await request();
+      if (navigator.onLine && !document.hidden) await request();
       if (stopped) return;
       const s = snapshot.current;
+      const interval = tastingPollMs(role, s?.status);
+      if (interval === null && !failures.current) return;
       const delay = document.hidden
         ? 30000
         : failures.current
           ? Math.min(30000, 3000 * 2 ** failures.current)
-          : role === "host" || role === "display" || s?.status === "draft"
-            ? 5000
-            : s?.status === "revealed"
-              ? 60000
-              : 15000;
-      timer = setTimeout(tick, delay);
+          : interval!;
+      timer = setTimeout(tick, stagger(delay));
     };
     void tick();
+    let waking: ReturnType<typeof setTimeout>;
     const wake = () => {
-      if (!document.hidden) {
+      if (!document.hidden && navigator.onLine) {
         clearTimeout(timer);
-        void request(true).then(() => {
-          if (!stopped) {
-            clearTimeout(timer);
-            timer = setTimeout(tick, 5000);
-          }
-        });
+        clearTimeout(waking);
+        waking = setTimeout(() => {
+          if (stopped) return;
+          void request(true).then(() => {
+            if (!stopped) {
+              clearTimeout(timer);
+              const interval = tastingPollMs(role, snapshot.current?.status);
+              if (interval !== null || failures.current)
+                timer = setTimeout(tick, stagger(interval || 15000));
+            }
+          });
+        }, wakeDelay(role));
       }
     };
     window.addEventListener("online", wake);
@@ -107,6 +113,7 @@ export function useTasting(
       stopped = true;
       generation.current++;
       clearTimeout(timer);
+      clearTimeout(waking);
       window.removeEventListener("online", wake);
       window.removeEventListener("focus", wake);
       document.removeEventListener("visibilitychange", wake);
@@ -117,10 +124,14 @@ export function useTasting(
   useEffect(() => {
     if (!deadline || !serverTime) return;
     const timer = setTimeout(
-      () => void refresh(),
-      Math.max(0, Date.parse(deadline) - Date.parse(serverTime)) + 50,
+      () => {
+        if (!document.hidden) void refresh();
+      },
+      Math.max(0, Date.parse(deadline) - Date.parse(serverTime)) +
+        50 +
+        (role === "player" ? Math.round(Math.random() * 300) : 0),
     );
     return () => clearTimeout(timer);
-  }, [deadline, serverTime, refresh]);
+  }, [deadline, serverTime, refresh, role]);
   return { state, error, refresh };
 }

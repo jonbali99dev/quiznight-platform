@@ -50,14 +50,38 @@ export async function api<T>(
   if (error) throw new Error(error.message);
   return data as T;
 }
-export async function ensurePlayer(role: "player" | "display" = "player") {
-  const c = client(role);
-  const { data } = await c.auth.getSession();
-  if (!data.session) {
+const playerSignIns = new Map<string, Promise<void>>();
+const signInCooldowns = new Map<string, { until: number; message: string }>();
+export function ensurePlayer(
+  role: "player" | "display" = "player",
+): Promise<void> {
+  const pending = playerSignIns.get(role);
+  if (pending) return pending;
+  const operation = async () => {
+    const c = client(role);
+    const { data, error: sessionError } = await c.auth.getSession();
+    if (sessionError)
+      throw new Error(`Unable to restore your login: ${sessionError.message}`);
+    if (data.session) return;
+    const cooldown = signInCooldowns.get(role);
+    if (cooldown && cooldown.until > Date.now())
+      throw new Error(cooldown.message);
     const { error } = await c.auth.signInAnonymously();
-    if (error)
-      throw new Error(
-        `Unable to join: ${error.message}. The host may need to enable anonymous sign-ins.`,
-      );
-  }
+    if (!error) {
+      signInCooldowns.delete(role);
+      return;
+    }
+    const message =
+      error.status === 429
+        ? "This network has reached its sign-in limit. Wait a minute and try again, or tell the host."
+        : `Unable to join: ${error.message}`;
+    if (error.status === 429)
+      signInCooldowns.set(role, { until: Date.now() + 60000, message });
+    throw new Error(message);
+  };
+  const promise = operation().finally(() => {
+    if (playerSignIns.get(role) === promise) playerSignIns.delete(role);
+  });
+  playerSignIns.set(role, promise);
+  return promise;
 }

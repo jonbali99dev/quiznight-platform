@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { stagger, quizPollMs, wakeDelay } from "./request-timing";
 import { api, client } from "./supabase";
 import type { SessionState } from "./model";
 
@@ -15,6 +16,7 @@ export function useSession(
   const busy = useRef<Promise<void> | null>(null);
   const generation = useRef(0);
   const failures = useRef(0);
+  const realtime = useRef(false);
   const request = useCallback(
     (full: boolean): Promise<void> => {
       if (!id) return Promise.resolve();
@@ -91,7 +93,7 @@ export function useSession(
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       if (stopped) return;
-      if (navigator.onLine) await request(false);
+      if (navigator.onLine && !document.hidden) await request(false);
       if (stopped) return;
       const s = snapshot.current;
       const active =
@@ -100,28 +102,42 @@ export function useSession(
           s.phase,
         );
       const delay = document.hidden
-        ? 15000
+        ? 30000
         : failures.current
-          ? Math.min(15000, 1000 * 2 ** failures.current)
-          : active && s.autoFlow
-            ? 1000
-            : s?.status === "finished"
-              ? 15000
-              : role === "host"
-                ? 2000
-                : 2500;
-      timer = setTimeout(tick, delay);
+          ? Math.min(30000, 1000 * 2 ** failures.current)
+          : quizPollMs(
+              role,
+              !!active && !!s?.autoFlow,
+              s?.status === "finished",
+              realtime.current,
+            );
+      timer = setTimeout(tick, stagger(delay));
     };
     void tick();
+    let waking: ReturnType<typeof setTimeout>;
     const wake = () => {
-      if (!document.hidden) {
+      if (!document.hidden && navigator.onLine) {
         clearTimeout(timer);
-        void request(true).then(() => {
-          if (!stopped) {
-            clearTimeout(timer);
-            timer = setTimeout(tick, 1000);
-          }
-        });
+        clearTimeout(waking);
+        waking = setTimeout(() => {
+          if (stopped) return;
+          void request(true).then(() => {
+            if (!stopped) {
+              clearTimeout(timer);
+              timer = setTimeout(
+                tick,
+                stagger(
+                  quizPollMs(
+                    role,
+                    false,
+                    snapshot.current?.status === "finished",
+                    realtime.current,
+                  ),
+                ),
+              );
+            }
+          });
+        }, wakeDelay(role));
       }
     };
     window.addEventListener("online", wake);
@@ -133,8 +149,11 @@ export function useSession(
       const channel = c
         .channel(`quiz:${id}`, { config: { private: true } })
         .on("broadcast", { event: "changed" }, wake)
-        .subscribe();
+        .subscribe((status) => {
+          realtime.current = status === "SUBSCRIBED";
+        });
       dispose = () => {
+        realtime.current = false;
         void c.removeChannel(channel);
       };
     }
@@ -142,6 +161,7 @@ export function useSession(
       stopped = true;
       generation.current++;
       clearTimeout(timer);
+      clearTimeout(waking);
       window.removeEventListener("online", wake);
       window.removeEventListener("focus", wake);
       document.removeEventListener("visibilitychange", wake);
@@ -164,8 +184,13 @@ export function useSession(
       0,
       Date.parse(transitionAt) - Date.parse(serverTime),
     );
-    const timer = setTimeout(() => void refresh(), delay + 30);
+    const timer = setTimeout(
+      () => {
+        if (!document.hidden) void refresh();
+      },
+      delay + 30 + (role === "player" ? Math.round(Math.random() * 300) : 0),
+    );
     return () => clearTimeout(timer);
-  }, [transitionAt, serverTime, refresh]);
+  }, [transitionAt, serverTime, refresh, role]);
   return { state, error, connected, refresh };
 }

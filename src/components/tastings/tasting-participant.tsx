@@ -53,6 +53,13 @@ export function TastingParticipant({ code }: { code: string }) {
           query.delete("recover");
           history.replaceState({}, "", `${location.pathname}?${query}`);
         }
+        if (localStorage.getItem(`tasting-joined:${code}`) === "yes") {
+          if (active) {
+            setJoined(true);
+            setReady(true);
+          }
+          return;
+        }
         const result = await api<{
           eventTheme?: string;
           title: string;

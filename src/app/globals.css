@@ -4989,3 +4989,56 @@ input:disabled {
     grid-template-columns: 1fr;
   }
 }
+
+/* Published feedback stays local to each submitted response, including dark themes. */
+.sample-review-total {
+  margin: 0;
+  justify-self: end;
+  font-size: 14px;
+  font-weight: 700;
+}
+.tasting-question-field,
+.tasting-match-response {
+  position: relative;
+}
+.answer-feedback {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 8px;
+  background: #e9e7e4;
+  color: #393833;
+}
+.answer-feedback[data-outcome="correct"] {
+  background: #16734c;
+  color: #fff;
+}
+.answer-feedback[data-outcome="incorrect"] {
+  background: #b82e42;
+  color: #fff;
+}
+.tasting-form
+  .tasting-question-field
+  .tasting-question
+  label[data-outcome="correct"],
+.tasting-question-field[data-outcome="correct"] :is(select, textarea),
+.tasting-match-response[data-outcome="correct"] .coffee-select {
+  background: #dcf4e5;
+  color: #124c31;
+  border-color: #16734c;
+  opacity: 1;
+}
+.tasting-form
+  .tasting-question-field
+  .tasting-question
+  label[data-outcome="incorrect"],
+.tasting-question-field[data-outcome="incorrect"] :is(select, textarea),
+.tasting-match-response[data-outcome="incorrect"] .coffee-select {
+  background: #fbe1e5;
+  color: #7d1d2a;
+  border-color: #b82e42;
+  opacity: 1;
+}
