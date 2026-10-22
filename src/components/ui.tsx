@@ -52,15 +52,16 @@ export function Modal({
   close.current = handleClose;
   useEffect(() => {
     const dialog = root.current;
-    const previous = document.activeElement as HTMLElement | null;
+    const owner = dialog?.ownerDocument || document;
+    const previous = owner.activeElement as HTMLElement | null;
     const focusable = () =>
       Array.from(
         root.current?.querySelectorAll<HTMLElement>(
-          "button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href]",
+          "button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],iframe",
         ) ?? [],
       );
     const listener = (e: KeyboardEvent) => {
-      const dialogs = document.querySelectorAll(
+      const dialogs = owner.querySelectorAll(
         '[role="dialog"][aria-modal="true"]',
       );
       if (dialogs[dialogs.length - 1] !== root.current) return;
@@ -69,26 +70,26 @@ export function Modal({
         const items = focusable(),
           first = items[0],
           last = items.at(-1);
-        if (e.shiftKey && document.activeElement === first) {
+        if (e.shiftKey && owner.activeElement === first) {
           e.preventDefault();
           last?.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
+        } else if (!e.shiftKey && owner.activeElement === last) {
           e.preventDefault();
           first?.focus();
         }
       }
     };
-    document.addEventListener("keydown", listener);
-    const old = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    owner.addEventListener("keydown", listener);
+    const old = owner.body.style.overflow;
+    owner.body.style.overflow = "hidden";
     (
       (focusInput ? root.current?.querySelector<HTMLElement>("input") : null) ??
       focusable()[0]
     )?.focus();
     if (dialog && scrollPosition) dialog.scrollTop = scrollPosition.current;
     return () => {
-      document.removeEventListener("keydown", listener);
-      document.body.style.overflow = old;
+      owner.removeEventListener("keydown", listener);
+      owner.body.style.overflow = old;
       previous?.focus();
     };
   }, []);

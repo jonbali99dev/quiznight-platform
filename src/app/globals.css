@@ -4039,6 +4039,16 @@ input:disabled {
   cursor: pointer;
   font-weight: 600;
   overflow-wrap: anywhere;
+  position: relative;
+  padding-right: 84px;
+  min-height: 36px;
+}
+.coffee-order-actions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  gap: 4px;
 }
 .tasting-coffee-editor[open] > :not(summary) {
   margin-top: 18px;
@@ -4055,11 +4065,28 @@ input:disabled {
   justify-self: end;
 }
 .tasting-phone-preview {
-  max-width: 450px;
-  margin: auto;
+  min-height: 100dvh;
 }
-.tasting-phone-preview .tasting-sample {
-  padding: 18px;
+.tasting-phone-frame {
+  display: block;
+  width: min(390px, 100%);
+  height: min(760px, 72dvh);
+  margin: auto;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.modal:has(.tasting-phone-frame) {
+  padding: 16px;
+}
+.modal:has(.tasting-presentation-preview) {
+  max-width: 1200px;
+}
+.tasting-presentation-preview {
+  display: grid;
+  gap: 16px;
+}
+.tasting-preview-screen .tasting-stage {
+  width: 100%;
 }
 .tasting-host-grid {
   display: grid;
@@ -4961,7 +4988,7 @@ input:disabled {
 }
 .tasting-sample-order {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: center;
   padding-top: 12px;
@@ -4979,7 +5006,20 @@ input:disabled {
   width: 100%;
 }
 .tasting-setup-aside .question-setting-row {
+  display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+}
+.tasting-setup-aside .question-setting-row > .inline-check {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.question-setting-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
 }
 .tasting-setup-aside .question-setting-row .button {
   padding: 7px 10px;

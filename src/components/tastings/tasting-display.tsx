@@ -1,4 +1,5 @@
 "use client";
+import type { TastingState } from "@/lib/tasting";
 import { eventTheme, eventThemeProps } from "@/lib/event-themes";
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
@@ -26,6 +27,34 @@ function Results({ id, token }: { id: string; token: string }) {
   useEffect(() => {
     if (state?.code) setJoinUrl(`${location.origin}/join?code=${state.code}`);
   }, [state?.code]);
+  return (
+    <main
+      className="tasting-display event-themed"
+      {...eventThemeProps(state?.config.eventTheme)}
+    >
+      <button
+        className="button secondary tasting-fullscreen"
+        onClick={() => {
+          if (!document.fullscreenElement)
+            void document.documentElement.requestFullscreen();
+          else void document.exitFullscreen();
+        }}
+      >
+        Fullscreen
+      </button>
+      {error && <Notice>{error}</Notice>}
+      {state && <TastingStage state={state} joinUrl={joinUrl} />}
+    </main>
+  );
+}
+
+export function TastingStage({
+  state,
+  joinUrl = "",
+}: {
+  state: TastingState;
+  joinUrl?: string;
+}) {
   const sections = (
     ["join", "progress", "coffees", "favourites", "standings"] as const
   ).filter(
@@ -53,122 +82,102 @@ function Results({ id, token }: { id: string; token: string }) {
     ? presentationPage(state, section)
     : { page: 0, pages: 1 };
   return (
-    <main
-      className="tasting-display event-themed"
-      {...eventThemeProps(state?.config.eventTheme)}
-    >
-      <button
-        className="button secondary tasting-fullscreen"
-        onClick={() => {
-          if (!document.fullscreenElement)
-            void document.documentElement.requestFullscreen();
-          else void document.exitFullscreen();
-        }}
-      >
-        Fullscreen
-      </button>
-      {error && <Notice>{error}</Notice>}
-      {state && (
-        <section className="tasting-stage" aria-label="Tasting presentation">
-          <header className="tasting-stage-header">
-            <h1>{state.title}</h1>
-            <Brand linked={false} />
-          </header>
-          <div className="tasting-stage-body" key={`${section}:${paging.page}`}>
-            {section === "none" ? (
-              <p>Enable a presentation section in setup.</p>
-            ) : state.status === "revealed" &&
-              ["coffees", "favourites", "standings"].includes(section) ? (
-              <>
-                {section === "standings" ? (
-                  <div className="slide-frame tasting-standings-frame">
-                    <Standings
-                      standings={state.standings.slice(
-                        paging.page * 10,
-                        (paging.page + 1) * 10,
-                      )}
-                      revealed
-                      palette={eventTheme(state.config.eventTheme).palette}
-                      role="display"
-                      times={Object.fromEntries(
-                        state.standings.map((s) => [
-                          s.id,
-                          submissionDuration(s.elapsedMs),
-                        ]),
-                      )}
-                    />
-                  </div>
-                ) : (
-                  state.summary && (
-                    <TastingResultsView
-                      summary={state.summary}
-                      compact
-                      page={paging.page}
-                      pageSize={
-                        state.config.presentation?.cardLayout === "paged"
-                          ? state.config.presentation.cardsPerPage || 6
-                          : undefined
-                      }
-                      section={
-                        section === "favourites" ? "favourites" : "coffees"
-                      }
-                    />
-                  )
-                )}
-              </>
-            ) : (
-              <div className="tasting-display-lobby">
-                <div>
-                  {section === "join" && state.config.presentation?.intro && (
-                    <p>{state.config.presentation.intro}</p>
+    <section className="tasting-stage" aria-label="Tasting presentation">
+      <header className="tasting-stage-header">
+        <h1>{state.title}</h1>
+        <Brand linked={false} />
+      </header>
+      <div className="tasting-stage-body" key={`${section}:${paging.page}`}>
+        {section === "none" ? (
+          <p>Enable a presentation section in setup.</p>
+        ) : state.status === "revealed" &&
+          ["coffees", "favourites", "standings"].includes(section) ? (
+          <>
+            {section === "standings" ? (
+              <div className="slide-frame tasting-standings-frame">
+                <Standings
+                  standings={state.standings.slice(
+                    paging.page * 10,
+                    (paging.page + 1) * 10,
                   )}
-                  <h2>
-                    {section === "progress"
-                      ? "Tasting progress"
-                      : state.status === "closed"
-                        ? "Results coming soon"
-                        : "Join the tasting"}
-                  </h2>
-                  {section === "join" && (
-                    <p>Highest score wins · earliest submission breaks ties</p>
+                  revealed
+                  palette={eventTheme(state.config.eventTheme).palette}
+                  role="display"
+                  times={Object.fromEntries(
+                    state.standings.map((s) => [
+                      s.id,
+                      submissionDuration(s.elapsedMs),
+                    ]),
                   )}
-                  {section === "join" && (
-                    <strong className="tasting-code">{state.code}</strong>
-                  )}
-                  <p>
-                    {state.submittedCount} submissions · {state.entryCount}{" "}
-                    participants
-                  </p>
-                  {state.status === "open" && (
-                    <TastingClock
-                      deadline={state.deadline}
-                      serverTime={state.serverTime}
-                    />
-                  )}
-                </div>
-                {section === "join" && joinUrl && (
-                  <QRCodeSVG
-                    value={joinUrl}
-                    size={280}
-                    title="Scan to join tasting"
-                  />
-                )}
+                />
               </div>
+            ) : (
+              state.summary && (
+                <TastingResultsView
+                  summary={state.summary}
+                  compact
+                  page={paging.page}
+                  pageSize={
+                    state.config.presentation?.cardLayout === "paged"
+                      ? state.config.presentation.cardsPerPage || 6
+                      : undefined
+                  }
+                  section={section === "favourites" ? "favourites" : "coffees"}
+                />
+              )
+            )}
+          </>
+        ) : (
+          <div className="tasting-display-lobby">
+            <div>
+              {section === "join" && state.config.presentation?.intro && (
+                <p>{state.config.presentation.intro}</p>
+              )}
+              <h2>
+                {section === "progress"
+                  ? "Tasting progress"
+                  : state.status === "closed"
+                    ? "Results coming soon"
+                    : "Join the tasting"}
+              </h2>
+              {section === "join" && (
+                <p>Highest score wins · earliest submission breaks ties</p>
+              )}
+              {section === "join" && (
+                <strong className="tasting-code">{state.code}</strong>
+              )}
+              <p>
+                {state.submittedCount} submissions · {state.entryCount}{" "}
+                participants
+              </p>
+              {state.status === "open" && (
+                <TastingClock
+                  deadline={state.deadline}
+                  serverTime={state.serverTime}
+                />
+              )}
+            </div>
+            {section === "join" && joinUrl && (
+              <QRCodeSVG
+                value={joinUrl}
+                size={280}
+                title="Scan to join tasting"
+              />
             )}
           </div>
-          <footer className="tasting-stage-footer">
-            <span>{state.config.presentation?.footer}</span>
-            {section === "standings" && (
-              <span>Highest score wins · earliest submission breaks ties</span>
-            )}
-            {paging.pages > 1 && (
-              <span>
-                Page {paging.page + 1} / {paging.pages}
-              </span>
-            )}
-          </footer>
-        </section>
-      )}
-    </main>
+        )}
+      </div>
+      <footer className="tasting-stage-footer">
+        <span>{state.config.presentation?.footer}</span>
+        {section === "standings" && (
+          <span>Highest score wins · earliest submission breaks ties</span>
+        )}
+        {paging.pages > 1 && (
+          <span>
+            Page {paging.page + 1} / {paging.pages}
+          </span>
+        )}
+      </footer>
+    </section>
   );
 }
