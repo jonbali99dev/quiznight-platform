@@ -38,7 +38,11 @@ export function QuestionBlocksEditor({
   }
   return (
     <section className="tasting-panel question-blocks-editor">
-      <h2>Question blocks</h2>
+      <h2>External question blocks</h2>
+      <p className="small muted">
+        Standalone sections on phones. Place them before, between, or after
+        coffees. Each coffee keeps its own enabled questions.
+      </p>
       {blocks.map((block, blockIndex) => {
         const members = questions.filter(
           (q) => q.scope === "event" && q.blockId === block.id,
@@ -75,10 +79,10 @@ export function QuestionBlocksEditor({
                     })
                   }
                 >
-                  <option value="start">Before coffees</option>
+                  <option value="start">Before all coffees</option>
                   {config.samples.map((s) => (
                     <option key={s.id} value={s.id}>
-                      After sample {s.label}
+                      After coffee {s.label}
                     </option>
                   ))}
                   <option value="end">After all coffees</option>
@@ -226,7 +230,7 @@ export function QuestionBlocksEditor({
               ...blocks,
               {
                 id: crypto.randomUUID(),
-                title: "Bonus questions",
+                title: "External questions",
                 afterSample: "end",
               },
             ],
@@ -234,7 +238,7 @@ export function QuestionBlocksEditor({
         }
       >
         <Plus size={16} />
-        Add question block
+        Add external question block
       </button>
     </section>
   );

@@ -549,9 +549,15 @@ export function TastingSettings({
           </label>
         </section>
         <section className="tasting-panel">
-          <h3>Matching attributes & points</h3>
+          <h3>
+            {config.mode === "identify"
+              ? "Coffee questions"
+              : "Matching points"}
+          </h3>
           <p className="small muted">
-            Fixed points. Earliest final submission breaks tied scores.
+            {config.mode === "identify"
+              ? "Switch questions on or off for each coffee card. External questions are managed in their own blocks."
+              : "Fixed points. Earliest final submission breaks tied scores."}
           </p>
           {config.mode === "identify" ? (
             <>
