@@ -794,7 +794,7 @@ test("identification question editor saves distinct answer keys beside choices a
   await page.goto("/tastings/new?mode=identify");
   await page.getByRole("button", { name: "Halloween", exact: true }).click();
   await page
-    .getByRole("button", { name: "Add question block", exact: true })
+    .getByRole("button", { name: "Add external question block", exact: true })
     .click();
   await page
     .getByRole("button", { name: "Add multiple-choice question", exact: true })
@@ -1021,11 +1021,11 @@ test("builder puts a once-only bonus block after a chosen sample and saves its p
   });
   await page.goto("/tastings/new?mode=identify");
   await page
-    .getByRole("button", { name: "Add question block", exact: true })
+    .getByRole("button", { name: "Add external question block", exact: true })
     .click();
   await page
     .getByRole("combobox", { name: "Block position", exact: true })
-    .selectOption({ label: "After sample A" });
+    .selectOption({ label: "After coffee A" });
   await page
     .getByRole("button", { name: "Add multiple-choice question", exact: true })
     .click();
@@ -1054,11 +1054,20 @@ test("builder puts a once-only bonus block after a chosen sample and saves its p
   await expect(headings).toHaveCount(4);
   for (const [index, name] of [
     "Sample A",
-    "Bonus questions",
+    "External questions",
     "Sample B",
     "Sample C",
   ].entries())
     await expect(headings.nth(index)).toHaveAccessibleName(name);
+  for (const sample of await preview
+    .locator(".tasting-sample:not(.tasting-bonus)")
+    .all()) {
+    await expect(sample).toContainText("Processing");
+    await expect(sample).toContainText("Fermentation");
+  }
+  await expect(preview.locator(".tasting-bonus")).not.toContainText(
+    "Processing",
+  );
   await expect(
     preview.getByRole("radio", { name: "A fruit", exact: true }),
   ).toHaveCount(1);
@@ -1071,7 +1080,7 @@ test("builder puts a once-only bonus block after a chosen sample and saves its p
     blockId: saved.config.questionBlocks[0].id,
   });
   expect(saved.config.questionBlocks[0]).toMatchObject({
-    title: "Bonus questions",
+    title: "External questions",
     afterSample: saved.config.samples[0].id,
   });
   expect(q.sampleIds).toBeUndefined();
@@ -1199,7 +1208,7 @@ test("question blocks keep numbered text and choice questions together when rena
     page.getByRole("heading", { name: "Blind sample labels", exact: true }),
   ).toHaveCount(0);
   await page
-    .getByRole("button", { name: "Add question block", exact: true })
+    .getByRole("button", { name: "Add external question block", exact: true })
     .click();
   await page
     .getByRole("button", { name: "Add multiple-choice question", exact: true })
@@ -1230,7 +1239,7 @@ test("question blocks keep numbered text and choice questions together when rena
   await page.getByLabel("Block title", { exact: true }).fill("Coffee bonus");
   await page
     .getByRole("combobox", { name: "Block position", exact: true })
-    .selectOption({ label: "After sample B" });
+    .selectOption({ label: "After coffee B" });
   await page
     .getByRole("button", { name: "Add text question", exact: true })
     .click();
