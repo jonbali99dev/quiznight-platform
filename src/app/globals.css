@@ -185,14 +185,13 @@ p {
   font-weight: 700;
   letter-spacing: -0.06em;
 }
-.brand-sydney {
-  width: 76px;
-  height: 80px;
+.brand-symbol {
+  width: 48px;
+  height: 32px;
   flex: none;
-  object-fit: contain;
-  background: #a29bd8;
-  padding: 6px;
-  border-radius: 8px;
+  background: currentColor;
+  mask: url("/brand/slurpsup-sydney.svg#svgView(viewBox(0,180,668.32,363))")
+    center / contain no-repeat;
 }
 .brand small {
   display: block;
@@ -1729,11 +1728,6 @@ input:disabled {
   }
   .sidebar .brand small {
     display: none;
-  }
-  .sidebar .brand-sydney {
-    width: 40px;
-    height: 44px;
-    padding: 3px;
   }
   .sidebar nav button {
     font-size: 0;
@@ -4199,10 +4193,9 @@ input:disabled {
 .tasting-stage-header .brand {
   font-size: 1.5cqw;
 }
-.tasting-stage-header .brand-sydney {
-  width: 4.5cqw;
-  height: 4.8cqw;
-  padding: 0.3cqw;
+.tasting-stage-header .brand-symbol {
+  width: 3cqw;
+  height: 3cqw;
 }
 .tasting-stage-header .tasting-brand-row {
   max-width: 32%;
