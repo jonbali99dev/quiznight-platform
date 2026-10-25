@@ -1,7 +1,7 @@
 "use client";
 import { upgradeTastingConfig } from "@/lib/tasting-questions";
 import { eventThemeProps } from "@/lib/event-themes";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, client } from "@/lib/supabase";
 import {
   newTastingConfig,
@@ -29,6 +29,27 @@ export function TastingBuilder({ id }: { id?: string }) {
     [presentationPreview, setPresentationPreview] = useState(false),
     [previewState, setPreviewState] = useState<TastingState | null>(null),
     [ready, setReady] = useState(false);
+  const [baseline, setBaseline] = useState<string | null>(null),
+    [exitUrl, setExitUrl] = useState<string | null>(null);
+  const snapshot = JSON.stringify({ title, config });
+  const latest = useRef(snapshot),
+    allowExit = useRef(false);
+  latest.current = snapshot;
+  const dirty = ready && !!config && baseline !== snapshot;
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (allowExit.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  function leave(url: string) {
+    allowExit.current = true;
+    location.href = url;
+  }
   useEffect(() => {
     let active = true;
     void (async () => {
@@ -36,7 +57,9 @@ export function TastingBuilder({ id }: { id?: string }) {
         if (id) {
           const s = await api<TastingSetup>("tasting_setup_get", { id });
           if (active) {
-            setConfig(upgradeTastingConfig(s.config));
+            const loaded = upgradeTastingConfig(s.config);
+            setConfig(loaded);
+            setBaseline(JSON.stringify({ title: s.title, config: loaded }));
             setTitle(s.title);
             setRevision(s.revision);
             setEventId(s.id);
@@ -56,17 +79,19 @@ export function TastingBuilder({ id }: { id?: string }) {
           } catch {}
           if (active) {
             const requested = new URLSearchParams(location.search).get("mode");
-            setConfig(
+            const loaded: TastingConfig = draft
+              ? {
+                  ...draft.config,
+                  ...(requested === "match" || requested === "identify"
+                    ? { mode: requested }
+                    : {}),
+                }
+              : newTastingConfig(requested === "match" ? "match" : "identify");
+            setConfig(loaded);
+            setBaseline(
               draft
-                ? {
-                    ...draft.config,
-                    ...(requested === "match" || requested === "identify"
-                      ? { mode: requested }
-                      : {}),
-                  }
-                : newTastingConfig(
-                    requested === "match" ? "match" : "identify",
-                  ),
+                ? ""
+                : JSON.stringify({ title: "Untitled tasting", config: loaded }),
             );
             setTitle(draft?.title || "Untitled tasting");
             setEventId(draft?.id || crypto.randomUUID());
@@ -91,10 +116,11 @@ export function TastingBuilder({ id }: { id?: string }) {
         );
       } catch {}
   }, [id, ready, config, eventId, title]);
-  async function save() {
+  async function save(destination = "/") {
     if (!config) return;
     setBusy(true);
     setError("");
+    const submitted = latest.current;
     try {
       const result = tastingConfigSchema.safeParse(config);
       if (!result.success) throw Error(result.error.issues[0].message);
@@ -103,11 +129,19 @@ export function TastingBuilder({ id }: { id?: string }) {
         setLogin(true);
         return;
       }
-      await api<TastingSetup>("tasting_setup_save", {
+      const saved = await api<TastingSetup>("tasting_setup_save", {
         event: { id: eventId, title, revision, config: result.data },
       });
+      setRevision(saved.revision);
+      setBaseline(submitted);
+      if (latest.current !== submitted) {
+        setError(
+          "Saved. You made more changes while saving; save again to include them.",
+        );
+        return;
+      }
       if (!id) localStorage.removeItem("tasting-new-setup");
-      location.href = "/";
+      leave(destination);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -142,7 +176,28 @@ export function TastingBuilder({ id }: { id?: string }) {
     setPreview(true);
   }
   return (
-    <main className="tasting-builder">
+    <main
+      className="tasting-builder"
+      onClickCapture={(event) => {
+        const anchor = (event.target as Element).closest<HTMLAnchorElement>(
+          "a[href]",
+        );
+        if (
+          !dirty ||
+          !anchor ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey ||
+          anchor.target === "_blank" ||
+          anchor.hasAttribute("download")
+        )
+          return;
+        event.preventDefault();
+        setExitUrl(anchor.href);
+      }}
+    >
       <header className="tasting-toolbar">
         <Brand creator />
         <a href="/" className="button secondary">
@@ -184,12 +239,47 @@ export function TastingBuilder({ id }: { id?: string }) {
           />
         )
       )}
+      {exitUrl && (
+        <Modal
+          title="Save your changes?"
+          focusInput={false}
+          onClose={() => {
+            if (!busy) setExitUrl(null);
+          }}
+        >
+          <p>Save your changes before leaving this setup.</p>
+          {error && <Notice>{error}</Notice>}
+          <div className="row" style={{ flexWrap: "wrap" }}>
+            <button
+              className="button primary"
+              disabled={busy}
+              onClick={() => void save(exitUrl)}
+            >
+              {busy ? "Saving…" : "Save and leave"}
+            </button>
+            <button
+              className="button secondary"
+              disabled={busy}
+              onClick={() => setExitUrl(null)}
+            >
+              Keep editing
+            </button>
+            <button
+              className="button secondary"
+              disabled={busy}
+              onClick={() => leave(exitUrl)}
+            >
+              Leave without saving
+            </button>
+          </div>
+        </Modal>
+      )}
       {login && (
         <Modal title="Host sign in" onClose={() => setLogin(false)}>
           <Login
             onSuccess={async () => {
               setLogin(false);
-              await save();
+              await save(exitUrl || "/");
             }}
           />
         </Modal>

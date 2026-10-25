@@ -26,6 +26,7 @@ import {
   type EventLibrary,
 } from "@/lib/events";
 import { SetupCard, HostedEventRow } from "./events/library-cards";
+import { eventTheme, eventThemeProps } from "@/lib/event-themes";
 export function Studio() {
   const [create, setCreate] = useState(false);
   const [tastings, setTastings] = useState<TastingSetupSummary[]>([]);
@@ -51,7 +52,14 @@ export function Studio() {
     try {
       const { data } = await client().auth.getUser();
       if (data.user && !data.user.is_anonymous) {
-        setUser(data.user.email ?? "Host");
+        setUser(
+          (
+            (typeof data.user.user_metadata?.name === "string" &&
+              data.user.user_metadata.name.trim()) ||
+            data.user.email?.split("@")[0] ||
+            "Host"
+          ).slice(0, 60),
+        );
         const r = await api<EventLibrary>("library");
         setDecks(r.decks);
         setEvents(r.sessions);
@@ -190,7 +198,8 @@ export function Studio() {
             className="account"
             onClick={() =>
               user
-                ? void task(async () => {
+                ? confirm("Log out of your studio?") &&
+                  void task(async () => {
                     await client().auth.signOut();
                     setUser(null);
                     setDecks([]);
@@ -201,9 +210,9 @@ export function Studio() {
                 : setLogin(true)
             }
           >
-            <span className="avatar">{user ? "JB" : "S"}</span>
+            <span className="avatar">{user ? user[0].toUpperCase() : "S"}</span>
             <span>
-              <strong>{user ? "Your private studio" : "Host workspace"}</strong>
+              <strong>{user ? `Hello, ${user}` : "Host workspace"}</strong>
               <small>{user ? "Signed in" : "Sign in to save & host"}</small>
             </span>
             {user ? <LogOut size={16} /> : <ArrowRight size={16} />}
@@ -323,11 +332,31 @@ export function Studio() {
                     cover={
                       <a
                         href={`/tastings/${t.id}/edit`}
-                        className="tasting-deck-cover"
+                        className="tasting-deck-cover event-themed"
                         aria-label={`Edit ${t.title}`}
+                        {...eventThemeProps(t.preview?.theme)}
                       >
-                        <Coffee size={34} />
-                        <strong>{eventTypeLabels[t.mode]}</strong>
+                        <span className="eyebrow">
+                          {eventTheme(t.preview?.theme).name}
+                        </span>
+                        <div className="tasting-cover-coffees">
+                          {t.preview?.coffees.map((coffee, index) => (
+                            <span
+                              key={index}
+                              style={
+                                coffee.color
+                                  ? { borderTop: `5px solid ${coffee.color}` }
+                                  : undefined
+                              }
+                              title={coffee.name}
+                            >
+                              {coffee.name}
+                            </span>
+                          ))}
+                        </div>
+                        <span className="tasting-cover-meta">
+                          {t.preview?.total || "?"} coffees
+                        </span>
                       </a>
                     }
                     edit={

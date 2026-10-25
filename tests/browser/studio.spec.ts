@@ -42,6 +42,10 @@ test("private library and editor preserve typing, autosave and slide ordering", 
     return r.fulfill({ json: {} });
   });
   await page.goto("/");
+  await expect(page.getByText("Hello, host")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("button", { name: /Hello, host/ }).click();
+  await expect(page.getByText("Hello, host")).toBeVisible();
   await expect(
     page.getByRole("button", { name: deck.title, exact: true }),
   ).toBeVisible();
@@ -1380,10 +1384,9 @@ test("Studio removes the redundant header bar and placeholder brand symbol", asy
     page.getByRole("heading", { name: "Events", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".topbar,.brand-mark,.brand-dot")).toHaveCount(0);
-  await expect(page.locator(".brand-symbol")).toHaveCSS(
-    "mask-image",
-    /slurpsup-sydney.svg/,
-  );
+  await expect(
+    page.getByRole("img", { name: "SlurpsUp Sydney", exact: true }),
+  ).toHaveAttribute("src", "/brand/slurpsup-sydney.svg");
   await page.screenshot({
     path: "test-results/studio-brand.png",
     caret: "initial",

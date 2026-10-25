@@ -80,6 +80,14 @@ create function quiz_private.is_host() returns boolean language sql stable secur
  select exists(select 1 from auth.users u join quiz_private.host_emails h on h.email=lower(u.email)
  where u.id=auth.uid() and u.email_confirmed_at is not null and u.is_anonymous is not true);
 $$;
+-- Public registration remains closed until CAPTCHA and confirmed email are configured.
+create table quiz_private.host_registration (enabled boolean not null default false);
+insert into quiz_private.host_registration(enabled) values(false);
+alter table quiz_private.host_registration enable row level security;
+revoke all on quiz_private.host_registration from public,anon,authenticated;
+create or replace function quiz_private.is_host() returns boolean language sql stable security definer set search_path='' as $$
+ select exists(select 1 from auth.users u where u.id=auth.uid() and u.email_confirmed_at is not null and u.is_anonymous is not true and (exists(select 1 from quiz_private.host_emails h where h.email=lower(u.email)) or exists(select 1 from quiz_private.host_registration r where r.enabled)));
+$$;
 create function quiz_private.clean_slide(s jsonb, reveal boolean default false) returns jsonb language sql immutable set search_path='' as $$
  select (case when reveal then s-'notes' else s-'notes'-'correct' end) || case when s ? 'formItems' then jsonb_build_object('formItems',(select jsonb_agg(case when reveal then item else item-'correct' end) from jsonb_array_elements(s->'formItems') item)) else '{}'::jsonb end;
 $$;
@@ -826,6 +834,8 @@ begin
   for o in select jsonb_build_object('key',x.key,'value',x.value) from jsonb_each(c->'presentation') x loop
    if o->>'key' in ('intro','footer') then
     if jsonb_typeof(o->'value')<>'string' then raise exception 'Use presentation text';end if;
+   elsif o->>'key'='partnerLogos' then
+    if jsonb_typeof(o->'value')<>'array' or jsonb_array_length(o->'value')>4 or exists(select 1 from jsonb_array_elements(o->'value') logo where jsonb_typeof(logo.value)<>'object' or logo.value-array['name','url']<>'{}'::jsonb or jsonb_typeof(logo.value->'name')<>'string' or length(trim(logo.value->>'name')) not between 1 and 60 or jsonb_typeof(logo.value->'url')<>'string' or length(logo.value->>'url')>500 or logo.value->>'url' !~ '^https://[^[:space:]]+$') then raise exception 'Choose up to four public HTTPS logos with names';end if;
    elsif o->>'key'='cardLayout' then
     if o->>'value' not in ('fit','paged') then raise exception 'Choose fit or paged cards';end if;
    elsif o->>'key'='cardsPerPage' then
@@ -1022,7 +1032,7 @@ begin
   return jsonb_build_object(
    'decks',coalesce((select jsonb_agg(to_jsonb(q) order by q.updated_at desc) from (select d.id,d.title,d.slides,d.settings,d.updated_at,d.revision from quiz_private.decks d where d.owner_id=uid and not d.archived) q),'[]'),
    'sessions',coalesce((select jsonb_agg(to_jsonb(q) order by q.created_at desc) from (select s.id,s.title,s.code,s.mode,s.status,s.created_at from quiz_private.sessions s where s.owner_id=uid and not s.archived) q),'[]'),
-   'tastings',coalesce((select jsonb_agg(to_jsonb(q) order by q.updated_at desc) from (select t.id,t.title,t.config->>'mode' as mode,t.created_at,t.updated_at,t.revision from quiz_private.tasting_setups t where t.owner_id=uid and not t.archived) q),'[]'),
+   'tastings',coalesce((select jsonb_agg(to_jsonb(q) order by q.updated_at desc) from (select t.id,t.title,t.config->>'mode' as mode,t.created_at,t.updated_at,t.revision,jsonb_build_object('theme',t.config->>'eventTheme','coffees',coalesce((select jsonb_agg(jsonb_build_object('name',preview_coffee.c->>'name','color',preview_coffee.c->>'color') order by preview_coffee.n) from jsonb_array_elements(t.config->'coffees') with ordinality preview_coffee(c,n) where preview_coffee.n<=4),'[]'::jsonb),'total',jsonb_array_length(t.config->'coffees')) as preview from quiz_private.tasting_setups t where t.owner_id=uid and not t.archived) q),'[]'),
    'tastingRuns',coalesce((select jsonb_agg(to_jsonb(q) order by q.created_at desc) from (select t.id,t.title,t.code,t.config->>'mode' as mode,quiz_private.tasting_status(t) as status,t.created_at,t.opened_at,t.setup_id from quiz_private.tasting_events t where t.owner_id=uid and not t.archived) q),'[]'));
  elsif action='delete_hosted_event' then
   if payload->>'type'='quiz' then
@@ -1359,3 +1369,12 @@ revoke all on function quiz_private.upgrade_tasting_blocks(jsonb) from public,an
 -- Preserve immutable scoring configurations for runs already started.
 update quiz_private.tasting_setups set config=quiz_private.upgrade_tasting_blocks(config),revision=revision+1 where config is distinct from quiz_private.upgrade_tasting_blocks(config);
 update quiz_private.tasting_events set config=quiz_private.upgrade_tasting_blocks(config),revision=revision+1 where status='draft' and config is distinct from quiz_private.upgrade_tasting_blocks(config);
+-- Event partner logos are intentionally public display assets, never raw SVG.
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+values('quiz-event-logos','quiz-event-logos',true,60000,array['image/webp']);
+create policy quiz_event_logo_insert on storage.objects for insert to authenticated
+with check(bucket_id='quiz-event-logos' and quiz_private.is_host() and (storage.foldername(name))[1]=auth.uid()::text and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.webp$');
+create policy quiz_event_logo_delete on storage.objects for delete to authenticated
+using(bucket_id='quiz-event-logos' and quiz_private.is_host() and (storage.foldername(name))[1]=auth.uid()::text);
+create policy quiz_event_logo_owner_read on storage.objects for select to authenticated
+using(bucket_id='quiz-event-logos' and quiz_private.is_host() and (storage.foldername(name))[1]=auth.uid()::text);

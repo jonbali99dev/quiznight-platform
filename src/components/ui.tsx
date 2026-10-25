@@ -10,8 +10,12 @@ export function Brand({
 }) {
   const content = (
     <>
-      <span className="brand-symbol" aria-hidden="true" />
-      <span>SlurpsUp{creator && <small>CREATOR</small>}</span>
+      <img
+        className="brand-sydney"
+        src="/brand/slurpsup-sydney.svg"
+        alt="SlurpsUp Sydney"
+      />
+      {creator && <small>CREATOR</small>}
     </>
   );
   return linked ? (

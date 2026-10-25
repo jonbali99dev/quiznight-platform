@@ -16,7 +16,9 @@ export async function compactPhoto(
     ].includes(file.type) ||
     file.size > 12 * 1024 * 1024
   )
-    throw new Error("Choose a JPEG, PNG or WebP under 12 MB.");
+    throw new Error(
+      `Choose a JPEG, PNG, WebP${allowSvg ? " or SVG" : ""} under 12 MB.`,
+    );
   let bitmap: ImageBitmap;
   if (file.type === "image/svg+xml") {
     // SVG is loaded as a non-interactive image and rasterized; its source is

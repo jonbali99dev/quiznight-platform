@@ -25,5 +25,6 @@ run_sql tests/tastings.sql
 run_sql tests/event-refinements.sql
 run_sql tests/event-lifecycle.sql
 run_sql tests/question-blocks.sql
+run_sql tests/event-branding.sql
 if [[ "${QUIZ_CAPACITY_CHECK:-0}" == 1 ]]; then python3 scripts/check-capacity-local.py "$container"; fi
 printf 'Isolated database migration and RPC checks passed.\n'

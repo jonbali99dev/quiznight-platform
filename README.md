@@ -80,7 +80,13 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable key from Supabase>
 
 The publishable key in `src/lib/public-project.ts` is deliberately public and protected by database authorization. The integration-provided `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY` and legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY` are also supported. No Supabase secret/service-role key is required by this implementation. Never put one in a `NEXT_PUBLIC_` variable. Select the right Supabase project separately for production and previews. The main branch is suitable as the production branch.
 
-Confirm the Vercel project link, variables and deployed source revision when releasing. The production app is https://quiznight-platform.vercel.app.
+Studio signup remains a staged feature behind `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and the server-side `quiz_private.host_registration` gate. Both email confirmation and server-verified bot protection must be tested before opening access; use custom SMTP for production confirmation emails. The current gate is disabled, so existing approved hosts retain access while unlisted accounts cannot host.
+
+Supabase CAPTCHA is project-wide: enabling it can require tokens for anonymous participant joins, host sign-in and password recovery as well as signup. The staged signup form alone is insufficient. Keep registration gated and do not switch CAPTCHA on before the event until every affected Auth flow supplies and refreshes a challenge token. Never use editable profile metadata as an access-control flag. Once confirmation, CAPTCHA across those flows, SMTP and redirect URLs have passed an isolated rehearsal, an administrator can enable the registration gate. Do not paste any secret keys into chat or client-side environment variables.
+
+Event logo uploads accept JPEG/PNG/WebP/SVG, rasterize locally to WebP (at most 480px and 60KB), and upload once to the public `quiz-event-logos` bucket. Public logos are intended for attendee displays; participant photos, answer sheets and notes retain their existing private storage. The logo migration must be applied before deploying the upload UI.
+
+Confirm the Vercel project link, variables and deployed source revision when releasing. The production app is https://studio.loudcoffee.co (also available at https://quiznight-platform.vercel.app).
 
 ## Verification
 

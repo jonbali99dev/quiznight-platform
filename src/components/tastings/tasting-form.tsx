@@ -18,6 +18,7 @@ import {
 import countryOptions from "@/lib/country-options.json";
 import { Modal, Notice } from "../ui";
 import { TastingStandings } from "./tasting-results";
+import { PartnerLogos } from "./partner-logos";
 import {
   sampleQuestions,
   questionAnswer,
@@ -724,6 +725,7 @@ function TastingAnswers({
           </button>
         </div>
       )}
+      <PartnerLogos logos={config.presentation?.partnerLogos} />
       {bank && (
         <Modal
           title="Coffee reference"

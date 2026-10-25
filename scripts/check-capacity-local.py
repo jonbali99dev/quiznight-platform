@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise 50 concurrent RPC callers in a disposable, network-isolated DB.
+"""Exercise 60 concurrent RPC callers in a disposable, network-isolated DB.
 
 This bypasses GoTrue, PostgREST, Realtime and venue networking. It is a database
 correctness/concurrency check, not a hosted plan benchmark or auth load test.
@@ -18,7 +18,7 @@ if not container.startswith("quiznight-contract-test-"):
 network = subprocess.check_output(["docker", "inspect", "--format", "{{.HostConfig.NetworkMode}}", container], text=True).strip()
 if network != "none":
     raise SystemExit("Capacity checks require a network-isolated test container")
-players = [str(uuid.uuid4()) for _ in range(50)]
+players = [str(uuid.uuid4()) for _ in range(60)]
 host, deck, slide, event = [str(uuid.uuid4()) for _ in range(4)]
 
 def sql(text):
@@ -43,18 +43,18 @@ def call(user, action, payload):
     return json.loads(sql(caller(user, action, payload)))
 
 def burst(label, action, payload):
-    barrier = threading.Barrier(50)
+    barrier = threading.Barrier(60)
     def run(user):
         barrier.wait(timeout=10)
         started = time.perf_counter()
         value = call(user, action, payload(user))
         return value, (time.perf_counter() - started) * 1000
     started = time.perf_counter()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=50) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=60) as pool:
         values = list(pool.map(run, players))
     elapsed = time.perf_counter() - started
     timings = sorted(v[1] for v in values)
-    print(f"{label}: 50/50 passed; batch {elapsed:.2f}s; p95 {timings[47]:.0f}ms (includes Docker/psql startup)", flush=True)
+    print(f"{label}: 60/60 passed; batch {elapsed:.2f}s; p95 {timings[56]:.0f}ms (includes Docker/psql startup)", flush=True)
     return [v[0] for v in values]
 
 coffees = []
@@ -65,10 +65,22 @@ for i in range(20):
     samples.append(dict(id=str(uuid.uuid4()), label=str(i+1), coffeeId=cid))
 choices = {"process": ["washed", "honey", "natural"], "fermentation": ["traditional", "advanced"], "country": ["231", "170"], "continent": ["Africa", "Asia"], "altitude": ["higher", "lower"], "decaf": ["yes", "no"]}
 config = dict(mode="identify", durationMinutes=30, labelStyle="numbers", instructions="", fields=dict(process=True, fermentation=True, origin="country", altitude=True, altitudeThreshold=1700), points=dict(process=1, fermentation=1, origin=1, altitude=1, match=1), coffees=coffees, samples=samples, questions=[dict(id=kind, kind=kind, label=kind, enabled=True, points=1, input="buttons", options=[dict(id=v, label=v) for v in options]) for kind, options in choices.items()])
+config["presentation"] = dict(intro="", showJoin=True, showProgress=True, showCoffees=True, showFavourites=True, showStandings=True, partnerLogos=[dict(name="Sample Coffee", url="https://example.test/sample.svg")])
 users = ",".join(f"({literal(p)},null,null,true)" for p in players)
 sql(f"insert into auth.users(id,email,email_confirmed_at,is_anonymous) values({literal(host)},'capacity@example.invalid',now(),false),{users}; insert into quiz_private.host_emails values('capacity@example.invalid');")
+new_host = str(uuid.uuid4())
+sql(f"insert into auth.users(id,email,email_confirmed_at,is_anonymous) values({literal(new_host)},'new-host@example.invalid',now(),false);")
+try:
+    call(new_host, "library", {})
+    raise AssertionError("Unlisted host bypassed the registration gate")
+except RuntimeError as error:
+    assert "Host access" in str(error)
+sql("update quiz_private.host_registration set enabled=true;")
+assert "decks" in call(new_host, "library", {})
+sql("update quiz_private.host_registration set enabled=false;")
 call(host, "tasting_setup_save", {"event": dict(id=event, title="Capacity tasting", config=config, revision=0)})
 run = call(host, "tasting_setup_host", {"id": event})["id"]
+assert call(host, "tasting_state", {"id": run})["config"]["presentation"]["partnerLogos"][0]["name"] == "Sample Coffee"
 burst("Tasting joins", "tasting_join", lambda p: dict(id=run, name=f"Person {players.index(p)+1}", email=f"p{players.index(p)}@example.invalid"))
 call(host, "tasting_action", {"id": run, "command": "start"})
 answers = [dict(sampleId=s["id"], responses=dict(process="washed", fermentation="traditional", country="231", continent="Africa", altitude="higher", decaf="no")) for s in samples]
@@ -76,8 +88,8 @@ burst("Twenty-coffee submissions", "tasting_submit", lambda _: dict(id=run, answ
 receipts = burst("Duplicate form receipts", "tasting_submit", lambda _: dict(id=run, answers=[]))
 assert all(r.get("duplicate") is True for r in receipts)
 state = call(host, "tasting_state", {"id": run})
-assert state["submittedCount"] == 50
-assert len(state["standings"]) == 50 and all(p["score"] == 120 for p in state["standings"])
+assert state["submittedCount"] == 60
+assert len(state["standings"]) == 60 and all(p["score"] == 120 for p in state["standings"])
 call(host, "tasting_action", {"id": run, "command": "close"})
 call(host, "tasting_action", {"id": run, "command": "reveal"})
 burst("Published phone reviews", "tasting_state", lambda _: dict(id=run))
@@ -95,8 +107,8 @@ burst("Simultaneous quiz answers", "answer", lambda _: payload)
 receipts = burst("Duplicate quiz receipts", "answer", lambda _: payload)
 assert all(r.get("duplicate") is True for r in receipts)
 state = call(host, "state", {"id": session["id"]})
-assert state["answeredCount"] == 50 and state["closeReason"] == "all"
+assert state["answeredCount"] == 60 and state["closeReason"] == "all"
 sql(f"update quiz_private.responses set received_at=clock_timestamp()-interval '6 seconds' where attempt_id={literal(attempt)};")
 reviews = burst("Quiz result reads", "state", lambda _: dict(id=session["id"]))
 assert all(s["phase"] == "revealed" and s["myAnswers"][0]["points"] == 1000 for s in reviews)
-print("50-participant database check passed: fixed scoring, final tallies, automatic reveal and idempotent retries. No hosted traffic generated.", flush=True)
+print("60-participant database check passed: fixed scoring, final tallies, automatic reveal and idempotent retries. No hosted traffic generated.", flush=True)
