@@ -2112,3 +2112,48 @@ test("favourite medals have their own space and decrease in size", async ({
   expect(widths[1]).toBeGreaterThan(widths[2]);
   await page.screenshot({ path: "test-results/coffee-ranking-medals.png" });
 });
+
+test("fresh anonymous tasting join does not invoke host protection", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let signups = 0,
+    hostCalls = 0;
+  await page.route("**/api/host-auth", (r) => {
+    hostCalls++;
+    return r.fulfill({ status: 403, json: { error: "Host only" } });
+  });
+  await page.route("**/auth/v1/signup", (r) => {
+    signups++;
+    expect(JSON.stringify(r.request().postDataJSON())).not.toContain(
+      "captcha_token",
+    );
+    return r.fulfill({ json: auth(player) });
+  });
+  const current = state("identify");
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action } = r.request().postDataJSON();
+    return r.fulfill({
+      json:
+        action === "tasting_join"
+          ? { id: current.id, entry: player.id }
+          : current,
+    });
+  });
+  await page.goto("/join?code=T12345");
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Fresh participant");
+  await page
+    .getByRole("textbox", { name: "Email", exact: true })
+    .fill("fresh@example.test");
+  await page.getByRole("button", { name: "Join tasting", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Sample A", exact: true }),
+  ).toBeVisible();
+  expect(signups).toBe(1);
+  expect(hostCalls).toBe(0);
+  await expect(
+    page.locator('iframe[src*="challenges.cloudflare.com"]'),
+  ).toHaveCount(0);
+});

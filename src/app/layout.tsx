@@ -5,7 +5,6 @@ import "@fontsource/creepster/latin-400.css";
 import "./globals.css";
 export const metadata: Metadata = {
   title: "SlurpsUp Studio",
-  icons: { icon: "/brand/slurpsup-spoon.svg" },
   description: "Create presentations and host interactive quizzes.",
 };
 export default function RootLayout({

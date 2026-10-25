@@ -1384,9 +1384,14 @@ test("Studio removes the redundant header bar and placeholder brand symbol", asy
     page.getByRole("heading", { name: "Events", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".topbar,.brand-mark,.brand-dot")).toHaveCount(0);
-  await expect(
-    page.getByRole("img", { name: "SlurpsUp Sydney", exact: true }),
-  ).toHaveAttribute("src", "/brand/slurpsup-sydney.svg");
+  await expect(page.locator(".brand-symbol")).toHaveCSS(
+    "mask-image",
+    /slurpsup-sydney.svg/,
+  );
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+    "href",
+    /\/icon\?/,
+  );
   await page.screenshot({
     path: "test-results/studio-brand.png",
     caret: "initial",
@@ -1818,4 +1823,31 @@ test("deck theme applies to both preview screens and preserves an individual bac
     "color",
     "rgb(32, 32, 30)",
   );
+});
+
+test("host signup entry stays visible and explains pending setup", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /Host workspace/ }).click();
+  await page
+    .getByRole("button", { name: "Create a host account", exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      "Host registration is being set up. Existing hosts can still sign in.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Create account", exact: true }),
+  ).toBeDisabled();
+  await page
+    .getByRole("button", {
+      name: "Already have an account? Sign in",
+      exact: true,
+    })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeEnabled();
 });

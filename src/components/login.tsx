@@ -1,11 +1,33 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { client } from "@/lib/supabase";
 import { Notice } from "./ui";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 export function Login({ onSuccess }: { onSuccess: () => Promise<void> }) {
+  const [protection, setProtection] = useState<{
+    challengeRequired: boolean;
+    signupAvailable: boolean;
+  } | null>(null);
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/host-auth", { cache: "no-store" })
+      .then((r) => {
+        if (!r.ok) throw Error();
+        return r.json();
+      })
+      .then((config) => {
+        if (active) setProtection(config);
+      })
+      .catch(() => {
+        if (active)
+          setError("Could not load sign-in settings. Refresh and try again.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const challenge = useRef<TurnstileInstance>(undefined);
   const [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
@@ -24,31 +46,42 @@ export function Login({ onSuccess }: { onSuccess: () => Promise<void> }) {
         setError("");
         void (async () => {
           try {
-            const { data, error } = creating
-              ? await client().auth.signUp({
+            if (!protection) throw Error("Sign-in settings are still loading.");
+            if (protection.challengeRequired || creating) {
+              const response = await fetch("/api/host-auth", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  mode: creating ? "signup" : "login",
                   email,
                   password,
-                  options: {
-                    data: { name: name.trim() },
-                    captchaToken,
-                    emailRedirectTo: window.location.origin,
-                  },
-                })
-              : await client().auth.signInWithPassword({ email, password });
-            if (error) throw error;
-            if (creating) {
-              if (data.session) {
-                await client().auth.signOut();
-                throw new Error(
-                  "Email confirmation must be enabled in Supabase Auth before studio registration can open.",
+                  name: name.trim(),
+                  token: captchaToken,
+                }),
+              });
+              const result = await response.json();
+              if (!response.ok)
+                throw Error(result.error || "Could not finish authentication.");
+              if (creating) setSent(true);
+              else {
+                const { error } = await client().auth.setSession(
+                  result.session,
                 );
+                if (error) throw error;
+                await onSuccess();
               }
-              setSent(true);
-            } else await onSuccess();
+              return;
+            }
+            const { error } = await client().auth.signInWithPassword({
+              email,
+              password,
+            });
+            if (error) throw error;
+            await onSuccess();
           } catch (err) {
             setError((err as Error).message);
           } finally {
-            if (creating) {
+            if (creating || protection?.challengeRequired) {
               challenge.current?.reset();
               setCaptchaToken("");
             }
@@ -59,7 +92,7 @@ export function Login({ onSuccess }: { onSuccess: () => Promise<void> }) {
     >
       <p className="muted">
         {creating
-          ? "Create a studio account. Confirm your email before signing in."
+          ? "Create a host account. Confirm your email before signing in."
           : "Your private studio. Competitors join separately by event code."}
       </p>
       {sent && (
@@ -100,10 +133,17 @@ export function Login({ onSuccess }: { onSuccess: () => Promise<void> }) {
           onChange={(e) => setPassword(e.target.value)}
         />
       </label>
-      {creating && turnstileSiteKey && (
+      {creating && !protection?.signupAvailable && (
+        <Notice>
+          Host registration is being set up. Existing hosts can still sign in.
+        </Notice>
+      )}
+      {protection?.challengeRequired && turnstileSiteKey && (
         <Turnstile
+          key={creating ? "signup" : "login"}
           ref={challenge}
           siteKey={turnstileSiteKey}
+          options={{ action: creating ? "host_signup" : "host_login" }}
           onSuccess={setCaptchaToken}
           onExpire={() => setCaptchaToken("")}
           onError={() => setCaptchaToken("")}
@@ -112,7 +152,12 @@ export function Login({ onSuccess }: { onSuccess: () => Promise<void> }) {
       {error && <Notice>{error}</Notice>}
       <button
         className="button primary"
-        disabled={busy || (creating && !captchaToken)}
+        disabled={
+          busy ||
+          !protection ||
+          (creating && !protection.signupAvailable) ||
+          (protection.challengeRequired && !captchaToken)
+        }
       >
         {busy
           ? creating
@@ -123,7 +168,7 @@ export function Login({ onSuccess }: { onSuccess: () => Promise<void> }) {
             : "Sign in"}
         <ArrowRight size={18} />
       </button>
-      {turnstileSiteKey && (
+      {
         <button
           type="button"
           className="text-button"
@@ -136,9 +181,9 @@ export function Login({ onSuccess }: { onSuccess: () => Promise<void> }) {
         >
           {creating
             ? "Already have an account? Sign in"
-            : "Create a studio account"}
+            : "Create a host account"}
         </button>
-      )}
+      }
       {!creating && (
         <a className="text-button" href="/reset-password">
           Forgot password?

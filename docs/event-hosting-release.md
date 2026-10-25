@@ -26,6 +26,8 @@ Sources: [anonymous sign-ins](https://supabase.com/docs/guides/auth/auth-anonymo
 
 ## Security and public organiser signup
 
+This is the historical release review. For the subsequent host-only protection design and activation steps, use [host authentication setup](host-auth-setup.md); Supabase project-wide CAPTCHA stays off for participants.
+
 The hosted registration gate was verified disabled. Existing host checks require confirmed, non-anonymous identities and the allowlist (or the administrator-controlled registration gate). Editable `user_metadata` only supplies the greeting; it grants no permissions. Private tables have RLS and no permissive policies intentionally: checked private RPC functions supply access. Anonymous Storage/Realtime policies check event membership and ownership rather than granting general access.
 
 The production dependency audit flagged critical advisories against Next.js 16.4.0. Next.js is now pinned to patched 16.4.3, and the repeat production dependency audit reports zero known vulnerabilities. See [SVG image optimisation advisory](https://github.com/advisories/GHSA-2464-fhr4-w9xw), [Server Actions advisory](https://github.com/advisories/GHSA-p3m5-59mp-jv5r) and [cache advisory](https://github.com/advisories/GHSA-673q-mjm6-r5xr).

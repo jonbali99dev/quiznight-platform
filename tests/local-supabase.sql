@@ -5,7 +5,7 @@ create role authenticated nologin;
 create schema auth;
 create schema storage;
 create schema realtime;
-create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,is_anonymous boolean);
+create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,is_anonymous boolean,raw_app_meta_data jsonb default '{}',raw_user_meta_data jsonb default '{}');
 create function auth.uid() returns uuid language sql stable as $$select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid$$;
 grant usage on schema auth to authenticated;
 grant execute on function auth.uid() to authenticated;

@@ -76,6 +76,12 @@ try:
 except RuntimeError as error:
     assert "Host access" in str(error)
 sql("update quiz_private.host_registration set enabled=true;")
+try:
+    call(new_host, "library", {})
+    raise AssertionError("Direct email signup bypassed server host verification")
+except RuntimeError as error:
+    assert "Host access" in str(error)
+sql(f"update auth.users set raw_app_meta_data='{{\"host_registration_verified\":true}}' where id={literal(new_host)};")
 assert "decks" in call(new_host, "library", {})
 sql("update quiz_private.host_registration set enabled=false;")
 call(host, "tasting_setup_save", {"event": dict(id=event, title="Capacity tasting", config=config, revision=0)})
