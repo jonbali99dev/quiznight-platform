@@ -337,8 +337,7 @@ export function Studio() {
                         {...eventThemeProps(t.preview?.theme)}
                       >
                         <span className="eyebrow">
-                          {eventTheme(t.preview?.theme).name} ·{" "}
-                          {eventTypeLabels[t.mode]}
+                          {eventTheme(t.preview?.theme).name}
                         </span>
                         <div className="tasting-cover-coffees">
                           {t.preview?.coffees.map((coffee, index) => (
@@ -356,10 +355,7 @@ export function Studio() {
                           ))}
                         </div>
                         <span className="tasting-cover-meta">
-                          {t.preview?.total || "?"} coffees ·{" "}
-                          {t.mode === "match"
-                            ? "Blind matching"
-                            : "Identify processing"}
+                          {t.preview?.total || "?"} coffees
                         </span>
                       </a>
                     }

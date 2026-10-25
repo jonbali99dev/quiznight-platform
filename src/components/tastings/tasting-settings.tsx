@@ -1,5 +1,21 @@
 "use client";
 import { useState } from "react";
+import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+  arrayMove,
+} from "@dnd-kit/sortable";
+import { SortableCoffee } from "./sortable-coffee";
+import { LogoUpload } from "./logo-upload";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import {
   coffeeColor,
@@ -30,8 +46,27 @@ export function TastingSettings({
   onChange: (v: TastingConfig) => void;
 }) {
   const { questions, questionBlocks: blocks } = blockSettings(config);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+  function reorderCoffee(event: DragEndEvent) {
+    if (!event.over || event.active.id === event.over.id) return;
+    const from = config.samples.findIndex((s) => s.id === event.active.id),
+      to = config.samples.findIndex((s) => s.id === event.over!.id);
+    if (from < 0 || to < 0) return;
+    patch({
+      samples: arrayMove(config.samples, from, to).map((sample, index) => ({
+        ...sample,
+        label: coffeeLabel(index, config.labelStyle),
+      })),
+    });
+  }
   const [editing, setEditing] = useState<string | null>(null),
     q = questions.find((q) => q.id === editing);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const patch = (p: Partial<TastingConfig>) => {
     const next = { ...config, questions, questionBlocks: blocks, ...p };
     if (next.eventAnswerKeys)
@@ -176,336 +211,362 @@ export function TastingSettings({
             Colours follow each coffee through selections and results. Correct
             matches stay private until reveal.
           </p>
-          {[
-            ...config.samples.map((sample) => ({
-              sample,
-              coffee: config.coffees.find((c) => c.id === sample.coffeeId)!,
-            })),
-            ...config.coffees
-              .filter(
-                (c) =>
-                  !config.samples.some((sample) => sample.coffeeId === c.id),
-              )
-              .map((coffee) => ({ sample: undefined, coffee })),
-          ].map(({ sample, coffee: c }, i) => (
-            <details
-              key={sample?.id || c.id}
-              className="tasting-coffee-editor"
-              style={{
-                borderLeft: `5px solid ${coffeeColor(c.id, config.coffees)}`,
-              }}
+          <DndContext sensors={sensors} onDragEnd={reorderCoffee}>
+            <SortableContext
+              items={config.samples.map((s) => s.id)}
+              strategy={verticalListSortingStrategy}
             >
-              <summary>
-                <span className="sample-order-badge">
-                  {sample?.label || "Reference"}
-                </span>
-                {c.roaster ? `${c.roaster} · ` : ""}
-                {c.name}
-                {sample && (
-                  <span className="coffee-order-actions">
-                    {[-1, 1].map((d) => (
-                      <button
-                        type="button"
-                        className="icon-button"
-                        key={d}
-                        aria-label={`Move sample ${sample.label} ${d < 0 ? "up" : "down"}`}
-                        disabled={i + d < 0 || i + d >= config.samples.length}
-                        onClick={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          const samples = [...config.samples];
-                          [samples[i], samples[i + d]] = [
-                            samples[i + d],
-                            samples[i],
-                          ];
-                          patch({
-                            samples: samples.map((v, n) => ({
-                              ...v,
-                              label: coffeeLabel(n, config.labelStyle),
-                            })),
-                          });
-                        }}
-                      >
-                        {d < 0 ? (
-                          <ArrowUp size={16} />
-                        ) : (
-                          <ArrowDown size={16} />
-                        )}
-                      </button>
-                    ))}
-                  </span>
-                )}
-              </summary>
-              {sample && (
-                <div className="tasting-sample-order">
-                  <label>
-                    Correct coffee
-                    <select
-                      value={sample.coffeeId}
-                      onChange={(e) =>
-                        patch({
-                          samples: config.samples.map((v) =>
-                            v.id === sample.id
-                              ? { ...v, coffeeId: e.target.value }
-                              : v,
-                          ),
-                        })
-                      }
-                    >
-                      {config.coffees.map((v) => (
-                        <option value={v.id} key={v.id}>
-                          {v.roaster ? `${v.roaster} · ` : ""}
-                          {v.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              )}
-              <div className="coffee-edit-rows">
-                {(
-                  [
-                    ["name", "Coffee name", 160],
-                    ["roaster", "Roaster", 120],
-                    ["origin", "Origin details", 240],
-                    ["originCode", "Origin abbreviation", 12],
-                    ["varietal", "Varietal", 240],
-                  ] as const
-                ).map(([key, label, max]) => (
-                  <label className="attribute-row" key={key}>
-                    {label}
-                    <input
-                      maxLength={max}
-                      value={c[key] || ""}
-                      onChange={(e) =>
-                        changeCoffee(c.id, { [key]: e.target.value })
-                      }
-                    />
-                  </label>
-                ))}
-                <label className="attribute-row">
-                  Coffee colour
-                  <input
-                    type="color"
-                    value={coffeeColor(c.id, config.coffees)}
-                    onChange={(e) =>
-                      changeCoffee(c.id, { color: e.target.value })
-                    }
-                  />
-                </label>
-                {config.mode === "match" && (
-                  <label className="attribute-row">
-                    Full processing description
-                    <input
-                      value={c.processingDescription || ""}
-                      maxLength={400}
-                      placeholder="Optional — replaces processing labels in the reference"
-                      onChange={(e) =>
-                        changeCoffee(c.id, {
-                          processingDescription: e.target.value,
-                        })
-                      }
-                    />
-                  </label>
-                )}
-                <label className="attribute-row">
-                  Processing
-                  <select
-                    value={c.process}
-                    onChange={(e) =>
-                      changeCoffee(c.id, {
-                        process: e.target.value as Coffee["process"],
-                      })
-                    }
-                  >
-                    {["washed", "honey", "natural"].map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="attribute-row">
-                  Fermentation
-                  <select
-                    value={c.fermentation}
-                    onChange={(e) =>
-                      changeCoffee(c.id, {
-                        fermentation: e.target.value as Coffee["fermentation"],
-                      })
-                    }
-                  >
-                    {Object.entries(fermentationLabels).map(([id, label]) => (
-                      <option key={id} value={id}>
+              {[
+                ...config.samples.map((sample) => ({
+                  sample,
+                  coffee: config.coffees.find((c) => c.id === sample.coffeeId)!,
+                })),
+                ...config.coffees
+                  .filter(
+                    (c) =>
+                      !config.samples.some(
+                        (sample) => sample.coffeeId === c.id,
+                      ),
+                  )
+                  .map((coffee) => ({ sample: undefined, coffee })),
+              ].map(({ sample, coffee: c }, i) => (
+                <SortableCoffee
+                  key={sample?.id || c.id}
+                  id={sample?.id || c.id}
+                  label={sample?.label || "Reference"}
+                  color={coffeeColor(c.id, config.coffees)}
+                  movable={!!sample}
+                >
+                  <summary>
+                    <span className="sample-order-badge">
+                      {sample?.label || "Reference"}
+                    </span>
+                    {c.roaster ? `${c.roaster} · ` : ""}
+                    {c.name}
+                    {sample && (
+                      <span className="coffee-order-actions">
+                        {[-1, 1].map((d) => (
+                          <button
+                            type="button"
+                            className="icon-button"
+                            key={d}
+                            aria-label={`Move sample ${sample.label} ${d < 0 ? "up" : "down"}`}
+                            disabled={
+                              i + d < 0 || i + d >= config.samples.length
+                            }
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              const samples = [...config.samples];
+                              [samples[i], samples[i + d]] = [
+                                samples[i + d],
+                                samples[i],
+                              ];
+                              patch({
+                                samples: samples.map((v, n) => ({
+                                  ...v,
+                                  label: coffeeLabel(n, config.labelStyle),
+                                })),
+                              });
+                            }}
+                          >
+                            {d < 0 ? (
+                              <ArrowUp size={16} />
+                            ) : (
+                              <ArrowDown size={16} />
+                            )}
+                          </button>
+                        ))}
+                      </span>
+                    )}
+                  </summary>
+                  {sample && (
+                    <div className="tasting-sample-order">
+                      <label>
+                        Correct coffee
+                        <select
+                          value={sample.coffeeId}
+                          onChange={(e) =>
+                            patch({
+                              samples: config.samples.map((v) =>
+                                v.id === sample.id
+                                  ? { ...v, coffeeId: e.target.value }
+                                  : v,
+                              ),
+                            })
+                          }
+                        >
+                          {config.coffees.map((v) => (
+                            <option value={v.id} key={v.id}>
+                              {v.roaster ? `${v.roaster} · ` : ""}
+                              {v.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  <div className="coffee-edit-rows">
+                    {(
+                      [
+                        ["name", "Coffee name", 160],
+                        ["roaster", "Roaster", 120],
+                        ["origin", "Origin details", 240],
+                        ["originCode", "Origin abbreviation", 12],
+                        ["varietal", "Varietal", 240],
+                      ] as const
+                    ).map(([key, label, max]) => (
+                      <label className="attribute-row" key={key}>
                         {label}
-                      </option>
+                        <input
+                          maxLength={max}
+                          value={c[key] || ""}
+                          onChange={(e) =>
+                            changeCoffee(c.id, { [key]: e.target.value })
+                          }
+                        />
+                      </label>
                     ))}
-                  </select>
-                </label>
-                {config.mode === "identify" &&
-                  questions
-                    .filter(
-                      (q) =>
-                        q.enabled &&
-                        q.scope !== "event" &&
-                        (!q.sampleIds ||
-                          config.samples.some(
-                            (s) =>
-                              s.coffeeId === c.id &&
-                              q.sampleIds!.includes(s.id),
-                          )),
-                    )
-                    .map((q) =>
-                      q.kind === "country" || q.kind === "continent" ? (
-                        <label className="attribute-row" key={q.id}>
-                          Correct {q.label}
-                          <select
-                            value={
-                              q.options.some(
-                                (o) =>
-                                  o.id === c[q.kind as "country" | "continent"],
-                              )
-                                ? c[q.kind]
-                                : ""
-                            }
-                            onChange={(e) =>
-                              changeCoffee(c.id, { [q.kind]: e.target.value })
-                            }
-                          >
-                            <option value="">Choose answer</option>
-                            {q.options.map((o) => (
-                              <option key={o.id} value={o.id}>
-                                {o.label}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      ) : q.kind === "altitude" ? (
-                        <div className="attribute-row" key={q.id}>
-                          <label>
-                            Actual altitude (m)
-                            <input
-                              type="number"
-                              min={0}
-                              max={6000}
-                              value={c.altitude}
-                              onChange={(e) =>
-                                changeCoffee(c.id, {
-                                  altitude: Number(e.target.value),
-                                })
-                              }
-                            />
-                          </label>
-                          <label>
-                            Above / below threshold (m)
-                            <input
-                              type="number"
-                              min={0}
-                              max={6000}
-                              value={
-                                c.altitudeThreshold ??
-                                config.fields.altitudeThreshold
-                              }
-                              onChange={(e) =>
-                                changeCoffee(c.id, {
-                                  altitudeThreshold: Number(e.target.value),
-                                })
-                              }
-                            />
-                          </label>
-                        </div>
-                      ) : q.kind === "decaf" ? (
-                        <label className="attribute-row" key={q.id}>
-                          Decaf?
-                          <select
-                            value={c.decaf ? "yes" : "no"}
-                            onChange={(e) =>
-                              changeCoffee(c.id, {
-                                decaf: e.target.value === "yes",
-                              })
-                            }
-                          >
-                            <option value="yes">Yes</option>
-                            <option value="no">No</option>
-                          </select>
-                        </label>
-                      ) : q.kind === "custom" ? (
-                        <fieldset className="tasting-question" key={q.id}>
-                          <legend>Correct: {q.label}</legend>
-                          <div>
-                            {q.options.map((o) => (
-                              <label key={o.id}>
+                    <label className="attribute-row">
+                      Coffee colour
+                      <input
+                        type="color"
+                        value={coffeeColor(c.id, config.coffees)}
+                        onChange={(e) =>
+                          changeCoffee(c.id, { color: e.target.value })
+                        }
+                      />
+                    </label>
+                    {config.mode === "match" && (
+                      <label className="attribute-row">
+                        Full processing description
+                        <input
+                          value={c.processingDescription || ""}
+                          maxLength={400}
+                          placeholder="Optional — replaces processing labels in the reference"
+                          onChange={(e) =>
+                            changeCoffee(c.id, {
+                              processingDescription: e.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                    )}
+                    <label className="attribute-row">
+                      Processing
+                      <select
+                        value={c.process}
+                        onChange={(e) =>
+                          changeCoffee(c.id, {
+                            process: e.target.value as Coffee["process"],
+                          })
+                        }
+                      >
+                        {["washed", "honey", "natural"].map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="attribute-row">
+                      Fermentation
+                      <select
+                        value={c.fermentation}
+                        onChange={(e) =>
+                          changeCoffee(c.id, {
+                            fermentation: e.target
+                              .value as Coffee["fermentation"],
+                          })
+                        }
+                      >
+                        {Object.entries(fermentationLabels).map(
+                          ([id, label]) => (
+                            <option key={id} value={id}>
+                              {label}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </label>
+                    {config.mode === "identify" &&
+                      questions
+                        .filter(
+                          (q) =>
+                            q.enabled &&
+                            q.scope !== "event" &&
+                            (!q.sampleIds ||
+                              config.samples.some(
+                                (s) =>
+                                  s.coffeeId === c.id &&
+                                  q.sampleIds!.includes(s.id),
+                              )),
+                        )
+                        .map((q) =>
+                          q.kind === "country" || q.kind === "continent" ? (
+                            <label className="attribute-row" key={q.id}>
+                              Correct {q.label}
+                              <select
+                                value={
+                                  q.options.some(
+                                    (o) =>
+                                      o.id ===
+                                      c[q.kind as "country" | "continent"],
+                                  )
+                                    ? c[q.kind]
+                                    : ""
+                                }
+                                onChange={(e) =>
+                                  changeCoffee(c.id, {
+                                    [q.kind]: e.target.value,
+                                  })
+                                }
+                              >
+                                <option value="">Choose answer</option>
+                                {q.options.map((o) => (
+                                  <option key={o.id} value={o.id}>
+                                    {o.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          ) : q.kind === "altitude" ? (
+                            <div className="attribute-row" key={q.id}>
+                              <label>
+                                Actual altitude (m)
                                 <input
-                                  type="checkbox"
-                                  checked={c.answers?.[q.id] === o.id}
-                                  onChange={() =>
+                                  type="number"
+                                  min={0}
+                                  max={6000}
+                                  value={c.altitude}
+                                  onChange={(e) =>
                                     changeCoffee(c.id, {
-                                      answers: { ...c.answers, [q.id]: o.id },
+                                      altitude: Number(e.target.value),
                                     })
                                   }
                                 />
-                                {o.label}
                               </label>
-                            ))}
-                          </div>
-                        </fieldset>
-                      ) : null,
-                    )}
-                <label className="attribute-row">
-                  Tasting notes
-                  <textarea
-                    rows={2}
-                    maxLength={1000}
-                    value={c.notes}
-                    onChange={(e) =>
-                      changeCoffee(c.id, { notes: e.target.value })
+                              <label>
+                                Above / below threshold (m)
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={6000}
+                                  value={
+                                    c.altitudeThreshold ??
+                                    config.fields.altitudeThreshold
+                                  }
+                                  onChange={(e) =>
+                                    changeCoffee(c.id, {
+                                      altitudeThreshold: Number(e.target.value),
+                                    })
+                                  }
+                                />
+                              </label>
+                            </div>
+                          ) : q.kind === "decaf" ? (
+                            <label className="attribute-row" key={q.id}>
+                              Decaf?
+                              <select
+                                value={c.decaf ? "yes" : "no"}
+                                onChange={(e) =>
+                                  changeCoffee(c.id, {
+                                    decaf: e.target.value === "yes",
+                                  })
+                                }
+                              >
+                                <option value="yes">Yes</option>
+                                <option value="no">No</option>
+                              </select>
+                            </label>
+                          ) : q.kind === "custom" ? (
+                            <fieldset className="tasting-question" key={q.id}>
+                              <legend>Correct: {q.label}</legend>
+                              <div>
+                                {q.options.map((o) => (
+                                  <label key={o.id}>
+                                    <input
+                                      type="checkbox"
+                                      checked={c.answers?.[q.id] === o.id}
+                                      onChange={() =>
+                                        changeCoffee(c.id, {
+                                          answers: {
+                                            ...c.answers,
+                                            [q.id]: o.id,
+                                          },
+                                        })
+                                      }
+                                    />
+                                    {o.label}
+                                  </label>
+                                ))}
+                              </div>
+                            </fieldset>
+                          ) : null,
+                        )}
+                    <label className="attribute-row">
+                      Tasting notes
+                      <textarea
+                        rows={2}
+                        maxLength={1000}
+                        value={c.notes}
+                        onChange={(e) =>
+                          changeCoffee(c.id, { notes: e.target.value })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <button
+                    className="button secondary"
+                    disabled={
+                      config.coffees.length === 1 ||
+                      config.samples.every((s) => s.coffeeId === c.id)
                     }
-                  />
-                </label>
-              </div>
-              <button
-                className="button secondary"
-                disabled={
-                  config.coffees.length === 1 ||
-                  config.samples.every((s) => s.coffeeId === c.id)
-                }
-                onClick={() =>
-                  patch({
-                    coffees: config.coffees.filter((item) => item.id !== c.id),
-                    samples: config.samples.filter((s) => s.coffeeId !== c.id),
-                    questionBlocks: blocks.map((b) =>
-                      config.samples.some(
-                        (s) => s.coffeeId === c.id && s.id === b.afterSample,
-                      )
-                        ? { ...b, afterSample: "end" }
-                        : b,
-                    ),
-                    questions: questions.map((q) => ({
-                      ...q,
-                      ...(config.samples.some(
-                        (s) => s.coffeeId === c.id && s.id === q.afterSample,
-                      )
-                        ? { afterSample: "end" as const }
-                        : {}),
-                      ...(q.sampleIds
-                        ? {
-                            sampleIds: q.sampleIds.filter(
-                              (id) =>
-                                !config.samples.some(
-                                  (s) => s.id === id && s.coffeeId === c.id,
+                    onClick={() =>
+                      patch({
+                        coffees: config.coffees.filter(
+                          (item) => item.id !== c.id,
+                        ),
+                        samples: config.samples.filter(
+                          (s) => s.coffeeId !== c.id,
+                        ),
+                        questionBlocks: blocks.map((b) =>
+                          config.samples.some(
+                            (s) =>
+                              s.coffeeId === c.id && s.id === b.afterSample,
+                          )
+                            ? { ...b, afterSample: "end" }
+                            : b,
+                        ),
+                        questions: questions.map((q) => ({
+                          ...q,
+                          ...(config.samples.some(
+                            (s) =>
+                              s.coffeeId === c.id && s.id === q.afterSample,
+                          )
+                            ? { afterSample: "end" as const }
+                            : {}),
+                          ...(q.sampleIds
+                            ? {
+                                sampleIds: q.sampleIds.filter(
+                                  (id) =>
+                                    !config.samples.some(
+                                      (s) => s.id === id && s.coffeeId === c.id,
+                                    ),
                                 ),
-                            ),
-                          }
-                        : {}),
-                    })),
-                  })
-                }
-              >
-                <Trash2 size={16} />
-                Remove coffee & linked samples
-              </button>
-            </details>
-          ))}
+                              }
+                            : {}),
+                        })),
+                      })
+                    }
+                  >
+                    <Trash2 size={16} />
+                    Remove coffee & linked samples
+                  </button>
+                </SortableCoffee>
+              ))}
+            </SortableContext>
+          </DndContext>
           <button
             className="button secondary wide"
             disabled={
@@ -689,7 +750,7 @@ export function TastingSettings({
           <h3>Presentation</h3>
           <p className="small muted">
             Host and sponsor logos appear on the projector and participant
-            answer page. Use a public HTTPS image link.
+            answer page. Upload an image or use a public HTTPS image link.
           </p>
           {(presentation.partnerLogos || []).map((logo, index) => (
             <div className="partner-logo-setting" key={index}>
@@ -713,6 +774,28 @@ export function TastingSettings({
                   }
                 />
               </label>
+              <LogoUpload
+                onBusy={setUploadingLogo}
+                onUpload={(url, filename) =>
+                  patch({
+                    presentation: {
+                      ...presentation,
+                      partnerLogos: presentation.partnerLogos?.map((item, i) =>
+                        i === index
+                          ? { ...item, url, name: item.name || filename }
+                          : item,
+                      ),
+                    },
+                  })
+                }
+              />
+              {logo.url && /^https:\/\//i.test(logo.url) && (
+                <img
+                  className="partner-logo-preview"
+                  src={logo.url}
+                  alt={logo.name || "Logo preview"}
+                />
+              )}
               <label>
                 Image URL
                 <input
@@ -736,6 +819,7 @@ export function TastingSettings({
               <button
                 type="button"
                 className="button secondary"
+                disabled={uploadingLogo}
                 onClick={() =>
                   patch({
                     presentation: {
@@ -755,6 +839,7 @@ export function TastingSettings({
             <button
               type="button"
               className="button secondary"
+              disabled={uploadingLogo}
               onClick={() =>
                 patch({
                   presentation: {

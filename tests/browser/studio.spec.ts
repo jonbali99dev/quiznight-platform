@@ -1384,10 +1384,9 @@ test("Studio removes the redundant header bar and placeholder brand symbol", asy
     page.getByRole("heading", { name: "Events", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".topbar,.brand-mark,.brand-dot")).toHaveCount(0);
-  await expect(page.locator(".brand-symbol")).toHaveCSS(
-    "mask-image",
-    /slurpsup-sydney.svg/,
-  );
+  await expect(
+    page.getByRole("img", { name: "SlurpsUp Sydney", exact: true }),
+  ).toHaveAttribute("src", "/brand/slurpsup-sydney.svg");
   await page.screenshot({
     path: "test-results/studio-brand.png",
     caret: "initial",

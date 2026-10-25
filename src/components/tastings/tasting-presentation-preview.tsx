@@ -7,7 +7,7 @@ import {
   type TastingState,
 } from "@/lib/tasting";
 import { correctAnswer, sampleQuestions } from "@/lib/tasting-questions";
-import { presentationPage } from "@/lib/tasting-results";
+import { presentationPage, presentationSections } from "@/lib/tasting-results";
 import { TastingStage } from "./tasting-display";
 
 export function TastingPresentationPreview({
@@ -94,11 +94,7 @@ export function TastingPresentationPreview({
         aria-label="Preview sections"
       >
         {sections
-          .filter(
-            ([id, , setting]) =>
-              config.presentation?.[setting] !== false &&
-              (id !== "favourites" || config.ratings),
-          )
+          .filter(([id]) => presentationSections(publicConfig).includes(id))
           .map(([id, label]) => (
             <button
               className="button secondary"

@@ -1877,3 +1877,238 @@ test("creator previews presentation pages and a full themed mobile viewport with
   await page.screenshot({ path: "test-results/full-phone-theme-preview.png" });
   expect(actions).toEqual([]);
 });
+
+test("coffee drag reordering preserves mappings and keeps cards collapsed", async ({
+  page,
+}) => {
+  await page.goto("/tastings/new?mode=identify");
+  const handle = page.getByRole("button", {
+    name: "Drag sample B to reorder",
+    exact: true,
+  });
+  await expect(handle).toBeVisible();
+  const original = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("tasting-new-setup")!).config,
+  );
+  await handle.focus();
+  await page.keyboard.press("Space");
+  await expect(handle).toHaveAttribute("aria-pressed", "true");
+  // dnd-kit attaches keyboard listeners on the next task and measures droppables
+  // after activation. Let those frames finish before issuing the movement key.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await page.keyboard.press("ArrowUp");
+  await expect(page.getByRole("status").last()).toContainText(
+    original.samples[0].id,
+  );
+  await page.keyboard.press("Space");
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("tasting-new-setup")!).config
+            .samples[0].id,
+      ),
+    )
+    .toBe(original.samples[1].id);
+  const reordered = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("tasting-new-setup")!).config,
+  );
+  expect(reordered.samples.map((s: any) => s.coffeeId)).toEqual([
+    original.samples[1].coffeeId,
+    original.samples[0].coffeeId,
+    original.samples[2].coffeeId,
+  ]);
+  await expect(page.locator(".tasting-coffee-editor[open]")).toHaveCount(0);
+});
+
+test("coffee pointer drag preserves collapsed cards", async ({ page }) => {
+  await page.goto("/tastings/new?mode=match");
+  const first = page.getByRole("button", {
+    name: "Drag sample A to reorder",
+    exact: true,
+  });
+  const last = page.getByRole("button", {
+    name: "Drag sample C to reorder",
+    exact: true,
+  });
+  await first.scrollIntoViewIfNeeded();
+  const original = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("tasting-new-setup")!).config.samples,
+  );
+  const source = (await last.boundingBox())!,
+    target = (await first.boundingBox())!;
+  await page.mouse.move(
+    source.x + source.width / 2,
+    source.y + source.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    source.x + source.width / 2,
+    source.y + source.height / 2 - 10,
+  );
+  await expect(last).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.move(
+    target.x + target.width / 2,
+    target.y + target.height / 2,
+    { steps: 12 },
+  );
+  await expect(page.getByRole("status").last()).toContainText(original[0].id);
+  await page.mouse.up();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("tasting-new-setup")!).config
+            .samples[0].id,
+      ),
+    )
+    .toBe(original[2].id);
+  await expect(page.locator(".tasting-coffee-editor[open]")).toHaveCount(0);
+});
+
+test("tasting exit offers save, stay and leave; failed saves keep edits", async ({
+  page,
+}) => {
+  await identity(page, "host", false);
+  let fail = true,
+    saves = 0;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "tasting_setup_save") {
+      saves++;
+      return fail
+        ? r.fulfill({ status: 400, json: { message: "Save unavailable" } })
+        : r.fulfill({ json: { ...payload.event, revision: 1 } });
+    }
+    return r.fulfill({ json: { decks: [], sessions: [], tastings: [] } });
+  });
+  await page.goto("/tastings/new?mode=match");
+  await page.getByLabel("Event name", { exact: true }).fill("Unsaved cupping");
+  await page.getByRole("link", { name: "Back", exact: true }).click();
+  const prompt = page.getByRole("dialog", { name: "Save your changes?" });
+  await expect(prompt).toBeVisible();
+  await prompt
+    .getByRole("button", { name: "Keep editing", exact: true })
+    .click();
+  await expect(page.getByLabel("Event name", { exact: true })).toHaveValue(
+    "Unsaved cupping",
+  );
+  await page.getByRole("link", { name: "Back", exact: true }).click();
+  await prompt
+    .getByRole("button", { name: "Save and leave", exact: true })
+    .click();
+  await expect(prompt.getByText("Save unavailable")).toBeVisible();
+  await expect(page).toHaveURL(/tastings\/new/);
+  fail = false;
+  await prompt
+    .getByRole("button", { name: "Save and leave", exact: true })
+    .click();
+  await expect(page).toHaveURL("/");
+  expect(saves).toBe(2);
+});
+
+test("browser refresh warns only when tasting edits are unsaved", async ({
+  page,
+}) => {
+  await page.goto("/tastings/new?mode=match");
+  await page.getByLabel("Event name", { exact: true }).fill("Changed");
+  const warning = page.waitForEvent("dialog");
+  const reload = page.evaluate(() => {
+    location.reload();
+  });
+  const dialog = await warning;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+  await reload;
+  await expect(page.getByLabel("Event name", { exact: true })).toHaveValue(
+    "Changed",
+  );
+  await page.getByRole("link", { name: "Back", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Leave without saving", exact: true })
+    .click();
+  await expect(page).toHaveURL("/");
+});
+
+test("host SVG upload is re-encoded once and reused in both previews", async ({
+  page,
+}) => {
+  await identity(page, "host", false);
+  let uploads = 0;
+  await page.route("**/storage/v1/object/quiz-event-logos/**", (r) => {
+    uploads++;
+    expect(r.request().postDataBuffer()!.byteLength).toBeLessThan(70000);
+    expect(r.request().postDataBuffer()!.toString()).toContain("image/webp");
+    return r.fulfill({ json: { Key: "logo.webp" } });
+  });
+  await page.route("**/storage/v1/object/public/quiz-event-logos/**", (r) =>
+    r.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="purple"/></svg>',
+    }),
+  );
+  await page.goto("/tastings/new?mode=match");
+  await page
+    .getByRole("button", { name: "Add host or sponsor logo", exact: true })
+    .click();
+  await page.locator('.partner-logo-setting input[type="file"]').setInputFiles({
+    name: "Local sponsor.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="red"/></svg>',
+    ),
+  });
+  const imageUrl = page.getByLabel("Image URL", { exact: true });
+  await expect(imageUrl).toHaveValue(
+    /\/storage\/v1\/object\/public\/quiz-event-logos\/.*\.webp$/,
+  );
+  await page
+    .getByRole("button", { name: "Preview presentation", exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Presentation preview" })
+      .getByRole("img", { name: "Local sponsor", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Preview phone", exact: true })
+    .click();
+  await expect(
+    page
+      .frameLocator(".tasting-phone-frame")
+      .getByRole("img", { name: "Local sponsor", exact: true }),
+  ).toHaveCount(1);
+  expect(uploads).toBe(1);
+});
+
+test("favourite medals have their own space and decrease in size", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/tastings/new?mode=identify");
+  await page
+    .getByRole("checkbox", { name: "Coffee upvotes / downvotes", exact: true })
+    .check();
+  await page
+    .getByRole("button", { name: "Preview presentation", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Favourites", exact: true }).click();
+  const badges = page.locator(".coffee-medal");
+  await expect(badges).toHaveCount(3);
+  const widths = [];
+  for (const badge of await badges.all()) {
+    const box = (await badge.boundingBox())!;
+    const title = (await badge.locator("..").locator("h3").boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(title.x + title.width);
+    widths.push(box.width);
+  }
+  expect(widths[0]).toBeGreaterThan(widths[1]);
+  expect(widths[1]).toBeGreaterThan(widths[2]);
+  await page.screenshot({ path: "test-results/coffee-ranking-medals.png" });
+});

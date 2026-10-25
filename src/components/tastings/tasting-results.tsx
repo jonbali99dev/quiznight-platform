@@ -1,6 +1,6 @@
 import type { TastingResults, TastingStanding } from "@/lib/tasting";
 import type { CSSProperties } from "react";
-import { Heart, HeartCrack, Medal } from "lucide-react";
+import { Heart, HeartCrack } from "lucide-react";
 import { orderedSamples, rankedCoffees } from "@/lib/tasting-results";
 export function submissionDuration(ms?: number | null) {
   if (ms == null) return "—";
@@ -41,11 +41,13 @@ function CoffeeCard({
   children,
   className = "",
   style,
+  rank,
 }: {
   sample: TastingResults["samples"][number];
   children?: React.ReactNode;
   className?: string;
   style?: CSSProperties;
+  rank?: number;
 }) {
   return (
     <article
@@ -70,6 +72,16 @@ function CoffeeCard({
           {sample.coffee.roaster ? `${sample.coffee.roaster} · ` : ""}
           {sample.coffee.name}
         </h3>
+        {rank && (
+          <span
+            className="coffee-medal"
+            data-rank={rank}
+            role="img"
+            aria-label={`Place ${rank}`}
+          >
+            <b>{rank}</b>
+          </span>
+        )}
       </header>
       {sample.coffee.origin && (
         <p className="small muted">{sample.coffee.origin}</p>
@@ -197,6 +209,7 @@ export function TastingResultsView({
                   key={sample.id || sample.label}
                   sample={sample}
                   className={`${podium ? "podium" : ""} ${negative ? "negative" : ""}`}
+                  rank={podium ? rank : undefined}
                   style={
                     negative
                       ? ({
@@ -208,17 +221,6 @@ export function TastingResultsView({
                       : undefined
                   }
                 >
-                  {podium && (
-                    <span
-                      className="coffee-medal"
-                      data-rank={rank}
-                      role="img"
-                      aria-label={`Place ${rank}`}
-                    >
-                      <Medal aria-hidden="true" />
-                      <b>{rank}</b>
-                    </span>
-                  )}
                   <div className="coffee-vote-totals">
                     <span>+{sample.positive} liked</span>
                     <span>−{sample.negative} disliked</span>
