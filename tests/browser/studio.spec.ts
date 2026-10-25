@@ -42,6 +42,10 @@ test("private library and editor preserve typing, autosave and slide ordering", 
     return r.fulfill({ json: {} });
   });
   await page.goto("/");
+  await expect(page.getByText("Hello, host")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("button", { name: /Hello, host/ }).click();
+  await expect(page.getByText("Hello, host")).toBeVisible();
   await expect(
     page.getByRole("button", { name: deck.title, exact: true }),
   ).toBeVisible();

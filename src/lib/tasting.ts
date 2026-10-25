@@ -77,6 +77,15 @@ export const tastingConfigSchema = z
       .optional(),
     presentation: z
       .object({
+        partnerLogos: z
+          .array(
+            z.object({
+              name: z.string().trim().min(1).max(60),
+              url: z.url().startsWith("https://").max(500),
+            }),
+          )
+          .max(4)
+          .optional(),
         intro: z.string().max(2000),
         cardLayout: z.enum(["fit", "paged"]).optional(),
         cardsPerPage: z
@@ -293,6 +302,11 @@ export type TastingSetup = {
 };
 export type TastingSetupSummary = Omit<TastingSetup, "config"> & {
   mode: TastingConfig["mode"];
+  preview?: {
+    theme?: string;
+    coffees: { name: string; color?: string }[];
+    total: number;
+  };
 };
 export type TastingStanding = Standing & {
   submittedAt: string;

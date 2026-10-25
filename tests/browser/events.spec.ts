@@ -48,6 +48,11 @@ test("setups share cards and hosted runs can be filtered and deleted independent
         revision: 1,
         created_at: now,
         updated_at: now,
+        preview: {
+          theme: "halloween",
+          coffees: [{ name: "Sidama", color: "#cf8b61" }, { name: "Huila" }],
+          total: 12,
+        },
       },
       {
         id: crypto.randomUUID(),
@@ -56,6 +61,7 @@ test("setups share cards and hosted runs can be filtered and deleted independent
         revision: 1,
         created_at: now,
         updated_at: now,
+        preview: { theme: "standard", coffees: [{ name: "Cauca" }], total: 1 },
       },
     ],
     sessions: [
@@ -105,6 +111,17 @@ test("setups share cards and hosted runs can be filtered and deleted independent
   });
   await page.goto("/");
   await expect(page.locator(".deck-card")).toHaveCount(3);
+  await expect(page.locator(".tasting-deck-cover").first()).toContainText(
+    "Sidama",
+  );
+  await expect(page.locator(".tasting-deck-cover").first()).toHaveAttribute(
+    "data-event-theme",
+    "halloween",
+  );
+  await page.screenshot({
+    path: "test-results/setup-library-desktop.png",
+    fullPage: true,
+  });
   for (const title of ["Community quiz", "Sunday matching", "Process table"])
     await expect(
       page.getByRole("button", { name: `Delete ${title}`, exact: true }),
@@ -197,6 +214,7 @@ test("a tasting setup remains editable independently of its live event", async (
   });
   await page.goto(`/tastings/${id}/edit`);
   await page.getByLabel("Event name", { exact: true }).fill("Next tasting");
+  await page.locator(".tasting-coffee-editor summary").first().click();
   await page
     .getByLabel("Full processing description", { exact: true })
     .first()

@@ -1,6 +1,6 @@
 import type { TastingResults, TastingStanding } from "@/lib/tasting";
 import type { CSSProperties } from "react";
-import { Medal } from "lucide-react";
+import { Heart, HeartCrack, Medal } from "lucide-react";
 import { orderedSamples, rankedCoffees } from "@/lib/tasting-results";
 export function submissionDuration(ms?: number | null) {
   if (ms == null) return "—";
@@ -215,18 +215,26 @@ export function TastingResultsView({
                       role="img"
                       aria-label={`Place ${rank}`}
                     >
-                      <Medal size={28} />
+                      <Medal aria-hidden="true" />
                       <b>{rank}</b>
                     </span>
                   )}
                   <div className="coffee-vote-totals">
                     <span>+{sample.positive} liked</span>
                     <span>−{sample.negative} disliked</span>
-                    <strong>
-                      {sample.net > 0 ? "+" : ""}
-                      {sample.net} net
-                    </strong>
                   </div>
+                  <strong
+                    className="coffee-heart-score"
+                    aria-label={`${sample.net > 0 ? "Plus" : sample.net < 0 ? "Minus" : "Zero"} ${Math.abs(sample.net)} net favourite points`}
+                  >
+                    {negative ? (
+                      <HeartCrack aria-hidden="true" />
+                    ) : (
+                      <Heart aria-hidden="true" />
+                    )}
+                    {sample.net > 0 ? "+" : ""}
+                    {sample.net}
+                  </strong>
                 </CoffeeCard>
               );
             })}

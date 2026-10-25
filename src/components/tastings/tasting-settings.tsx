@@ -191,7 +191,6 @@ export function TastingSettings({
             <details
               key={sample?.id || c.id}
               className="tasting-coffee-editor"
-              open={i === 0}
               style={{
                 borderLeft: `5px solid ${coffeeColor(c.id, config.coffees)}`,
               }}
@@ -688,6 +687,89 @@ export function TastingSettings({
         </section>
         <section className="tasting-panel">
           <h3>Presentation</h3>
+          <p className="small muted">
+            Host and sponsor logos appear on the projector and participant
+            answer page. Use a public HTTPS image link.
+          </p>
+          {(presentation.partnerLogos || []).map((logo, index) => (
+            <div className="partner-logo-setting" key={index}>
+              <label>
+                Name
+                <input
+                  maxLength={60}
+                  value={logo.name}
+                  onChange={(e) =>
+                    patch({
+                      presentation: {
+                        ...presentation,
+                        partnerLogos: presentation.partnerLogos?.map(
+                          (item, i) =>
+                            i === index
+                              ? { ...item, name: e.target.value }
+                              : item,
+                        ),
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Image URL
+                <input
+                  type="url"
+                  value={logo.url}
+                  onChange={(e) =>
+                    patch({
+                      presentation: {
+                        ...presentation,
+                        partnerLogos: presentation.partnerLogos?.map(
+                          (item, i) =>
+                            i === index
+                              ? { ...item, url: e.target.value }
+                              : item,
+                        ),
+                      },
+                    })
+                  }
+                />
+              </label>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() =>
+                  patch({
+                    presentation: {
+                      ...presentation,
+                      partnerLogos: presentation.partnerLogos?.filter(
+                        (_, i) => i !== index,
+                      ),
+                    },
+                  })
+                }
+              >
+                Remove logo
+              </button>
+            </div>
+          ))}
+          {(presentation.partnerLogos?.length || 0) < 4 && (
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() =>
+                patch({
+                  presentation: {
+                    ...presentation,
+                    partnerLogos: [
+                      ...(presentation.partnerLogos || []),
+                      { name: "", url: "" },
+                    ],
+                  },
+                })
+              }
+            >
+              Add host or sponsor logo
+            </button>
+          )}
           <label>
             Card layout
             <select

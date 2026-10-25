@@ -1,5 +1,9 @@
 "use client";
-import { presentationPage } from "@/lib/tasting-results";
+import {
+  presentationPage,
+  presentationSections,
+  revealSections,
+} from "@/lib/tasting-results";
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Copy, Download, ExternalLink, Play } from "lucide-react";
@@ -153,54 +157,29 @@ function Dashboard({ id }: { id: string }) {
               className="presentation-section-controls"
               aria-label="Presentation sections"
             >
-              {(
-                [
-                  "join",
-                  "progress",
-                  "coffees",
-                  "favourites",
-                  "standings",
-                ] as const
-              )
-                .filter(
-                  (section) =>
-                    (section !== "favourites" ||
-                      state.config.ratings === true) &&
-                    state.config.presentation?.[
-                      (
-                        {
-                          join: "showJoin",
-                          progress: "showProgress",
-                          coffees: "showCoffees",
-                          favourites: "showFavourites",
-                          standings: "showStandings",
-                        } as const
-                      )[section]
-                    ] !== false,
-                )
-                .map((section) => (
-                  <button
-                    key={section}
-                    className="button secondary"
-                    aria-pressed={
-                      (state.presentationSection || "join") === section
-                    }
-                    disabled={
-                      busy ||
-                      (["coffees", "favourites", "standings"].includes(
-                        section,
-                      ) &&
-                        state.status !== "revealed")
-                    }
-                    onClick={() =>
-                      void task(async () => {
-                        await api("tasting_present", { id, section });
-                      })
-                    }
-                  >
-                    {section[0].toUpperCase() + section.slice(1)}
-                  </button>
-                ))}
+              {presentationSections(state.config).map((section) => (
+                <button
+                  key={section}
+                  className="button secondary"
+                  aria-pressed={
+                    (state.presentationSection || "join") === section
+                  }
+                  disabled={
+                    busy ||
+                    (revealSections.includes(
+                      section as (typeof revealSections)[number],
+                    ) &&
+                      state.status !== "revealed")
+                  }
+                  onClick={() =>
+                    void task(async () => {
+                      await api("tasting_present", { id, section });
+                    })
+                  }
+                >
+                  {section[0].toUpperCase() + section.slice(1)}
+                </button>
+              ))}
             </div>
             {presentationPage(state).pages > 1 && (
               <div className="row" aria-label="Presentation pages">

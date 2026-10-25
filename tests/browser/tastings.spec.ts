@@ -82,6 +82,12 @@ test("mobile matching keeps private notes, warns on repeats, and sends one scori
   await page.setViewportSize({ width: 390, height: 844 });
   await identity(page, "player");
   let current = state();
+  current.config.presentation = {
+    ...current.config.presentation!,
+    partnerLogos: [
+      { name: "Sample Coffee", url: "https://example.test/sample-logo.svg" },
+    ],
+  };
   const payloads: Record<string, unknown>[] = [];
   await page.route("**/rest/v1/rpc/quiz_api", async (r) => {
     const { action, payload } = r.request().postDataJSON();
@@ -111,6 +117,9 @@ test("mobile matching keeps private notes, warns on repeats, and sends one scori
     });
   });
   await page.goto("/join?code=T12345");
+  await expect(
+    page.locator(".tasting-form > .partner-logos img"),
+  ).toHaveAttribute("alt", "Sample Coffee");
   await expect(
     page.getByRole("heading", { name: "Sunday cupping" }),
   ).toBeVisible();
@@ -283,6 +292,13 @@ test("tasting builder saves a clear matching setup and previews the real phone f
     .getByLabel("Event name", { exact: true })
     .fill("Sunday blind table");
   await page.getByRole("button", { name: /Match the coffees/ }).click();
+  const coffeeCards = page.locator(".tasting-coffee-editor");
+  await expect(coffeeCards.first()).not.toHaveAttribute("open", "");
+  await page.getByRole("button", { name: "Move sample A down" }).click();
+  await expect(coffeeCards.first().locator("summary")).toContainText(
+    "Coffee 2",
+  );
+  await expect(coffeeCards.first()).not.toHaveAttribute("open", "");
   await page.getByLabel("Duration (minutes)").fill("45");
   await page.getByRole("button", { name: "Preview phone" }).click();
   await expect(
@@ -606,6 +622,7 @@ test("builder enables country and continent independently and saves per-coffee t
   await page.getByLabel("Origin country", { exact: true }).check();
   await page.getByLabel("Origin continent", { exact: true }).check();
   await page.getByLabel("Altitude", { exact: true }).check();
+  await page.locator(".tasting-coffee-editor summary").first().click();
   await page
     .getByLabel("Above / below threshold (m)", { exact: true })
     .first()
@@ -689,6 +706,9 @@ test("generated presentation respects section settings and shows timed standings
   const current = state();
   current.config.presentation = {
     intro: "Welcome",
+    partnerLogos: [
+      { name: "Sample Coffee", url: "https://example.test/sample-logo.svg" },
+    ],
     showJoin: false,
     showProgress: true,
     showCoffees: true,
@@ -709,6 +729,9 @@ test("generated presentation respects section settings and shows timed standings
   await expect(
     page.getByRole("heading", { name: "Tasting progress", exact: true }),
   ).toBeVisible();
+  await expect(
+    page.locator(".tasting-stage-header .partner-logos img"),
+  ).toHaveAttribute("alt", "Sample Coffee");
   await expect(
     page.locator("svg title").filter({ hasText: "Scan to join tasting" }),
   ).toHaveCount(0);
@@ -1000,6 +1023,12 @@ test("tasting presentation orders stacked accuracy and net favourites with share
     page.getByRole("img", { name: "Place 1", exact: true }),
   ).toHaveCount(2);
   await expect(page.locator(".favourite-grid .negative")).toHaveCount(1);
+  await expect(
+    page.locator(".favourite-grid .negative .coffee-heart-score"),
+  ).toContainText("-4");
+  await expect(
+    page.locator(".favourite-grid .coffee-heart-score").first(),
+  ).toContainText("+8");
   await page.screenshot({
     path: "test-results/halloween-favourites-venue.png",
     fullPage: true,

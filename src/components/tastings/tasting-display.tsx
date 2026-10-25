@@ -3,12 +3,17 @@ import type { TastingState } from "@/lib/tasting";
 import { eventTheme, eventThemeProps } from "@/lib/event-themes";
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { presentationPage } from "@/lib/tasting-results";
+import {
+  presentationPage,
+  presentationSections,
+  revealSections,
+} from "@/lib/tasting-results";
 import { useTasting } from "@/lib/use-tasting";
 import { Standings } from "../standings";
 import { Brand, Notice } from "../ui";
 import { TastingResultsView, submissionDuration } from "./tasting-results";
 import { TastingClock } from "./tasting-form";
+import { PartnerLogos } from "./partner-logos";
 export function TastingDisplay({ id }: { id: string }) {
   const [token, setToken] = useState<string | null>(null);
   useEffect(
@@ -55,25 +60,10 @@ export function TastingStage({
   state: TastingState;
   joinUrl?: string;
 }) {
-  const sections = (
-    ["join", "progress", "coffees", "favourites", "standings"] as const
-  ).filter(
+  const sections = presentationSections(state.config).filter(
     (section) =>
-      state &&
-      state.config.presentation?.[
-        (
-          {
-            join: "showJoin",
-            progress: "showProgress",
-            coffees: "showCoffees",
-            favourites: "showFavourites",
-            standings: "showStandings",
-          } as const
-        )[section]
-      ] !== false &&
-      (section !== "favourites" || state?.config.ratings === true) &&
-      (!["coffees", "favourites", "standings"].includes(section) ||
-        state?.status === "revealed"),
+      !revealSections.includes(section as (typeof revealSections)[number]) ||
+      state.status === "revealed",
   );
   const requested = state?.presentationSection || "join";
   const section: string =
@@ -85,7 +75,10 @@ export function TastingStage({
     <section className="tasting-stage" aria-label="Tasting presentation">
       <header className="tasting-stage-header">
         <h1>{state.title}</h1>
-        <Brand linked={false} />
+        <div className="tasting-brand-row">
+          <Brand linked={false} />
+          <PartnerLogos logos={state.config.presentation?.partnerLogos} />
+        </div>
       </header>
       <div className="tasting-stage-body" key={`${section}:${paging.page}`}>
         {section === "none" ? (

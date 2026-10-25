@@ -4,6 +4,21 @@ import type {
   TastingState,
 } from "./tasting";
 type Sample = TastingResults["samples"][number];
+export const revealSections = ["coffees", "favourites", "standings"] as const;
+export function presentationSections(config: PublicTastingConfig) {
+  const setting = {
+    join: "showJoin",
+    progress: "showProgress",
+    coffees: "showCoffees",
+    favourites: "showFavourites",
+    standings: "showStandings",
+  } as const;
+  return (["join", "progress", ...revealSections] as const).filter(
+    (section) =>
+      config.presentation?.[setting[section]] !== false &&
+      (section !== "favourites" || config.ratings === true),
+  );
+}
 function ordinal(label: string) {
   if (/^\d+$/.test(label)) return Number(label);
   if (/^[a-z]+$/i.test(label))

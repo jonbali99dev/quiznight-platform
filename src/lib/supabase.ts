@@ -35,7 +35,7 @@ export function client(role: "host" | "player" | "display" = "host") {
       storageKey: `slurpsup-${role}`,
       persistSession: true,
       autoRefreshToken: true,
-      detectSessionInUrl: false,
+      detectSessionInUrl: role === "host",
     },
   }));
 }

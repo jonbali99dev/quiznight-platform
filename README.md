@@ -80,7 +80,9 @@ NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable key from Supabase>
 
 The publishable key in `src/lib/public-project.ts` is deliberately public and protected by database authorization. The integration-provided `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY` and legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY` are also supported. No Supabase secret/service-role key is required by this implementation. Never put one in a `NEXT_PUBLIC_` variable. Select the right Supabase project separately for production and previews. The main branch is suitable as the production branch.
 
-Confirm the Vercel project link, variables and deployed source revision when releasing. The production app is https://quiznight-platform.vercel.app.
+Studio signup stays hidden until `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is configured. Create a Cloudflare Turnstile widget for `studio.loudcoffee.co`; the domain can continue using Spaceship DNS and Vercel hosting. Before enabling signup, turn on email confirmation and Cloudflare Turnstile CAPTCHA in Supabase Auth, add the Turnstile secret key there, and allow `https://studio.loudcoffee.co` as an Auth redirect URL. After the public site key is deployed on Vercel and a confirmation email works, enable studio access with `update quiz_private.host_registration set enabled=true;` as an administrator. The database gate starts disabled; do not enable it before those Auth settings are verified. Existing approved hosts keep access. Use custom SMTP for production signup email delivery.
+
+Confirm the Vercel project link, variables and deployed source revision when releasing. The production app is https://studio.loudcoffee.co (also available at https://quiznight-platform.vercel.app).
 
 ## Verification
 
