@@ -35,4 +35,4 @@ Browser tests mock cloud responses. Isolated PostgreSQL tests exercise the real 
 
 ## Focused cleanup
 
-Removed the abandoned accuracy-axis helper and its obsolete CSS, plus the unused standings paging argument. Compatibility migrations and active legacy RPC helpers are retained because saved events still depend on them. TypeScript's strict unused-local/parameter checks pass across the project. No new runtime dependency is added; only the thirty selected licensed SVG files are shipped.
+Removed the abandoned accuracy-axis helper and its obsolete CSS, the unused standings paging argument and a palette constant superseded by the theme registry. The scoring reference function remains because it supports contract tests. Compatibility migrations and active legacy RPC helpers are retained because saved events still depend on them. TypeScript's strict unused-local/parameter checks pass across the project. No new runtime dependency is added; only the thirty selected licensed SVG files are shipped.

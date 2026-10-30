@@ -2330,6 +2330,18 @@ test("event-day settings share sample icons across phone, projector and printabl
   await expect(
     print.getByRole("heading", { name: "Donated coffee 1", exact: true }),
   ).toBeVisible();
+  await expect(
+    print
+      .locator(".tasting-print-card")
+      .first()
+      .getByText("Ethiopia", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    print
+      .locator(".tasting-print-card")
+      .first()
+      .getByText("Africa", { exact: true }),
+  ).toBeVisible();
   await page.emulateMedia({ media: "print" });
   await expect(
     print.getByRole("button", { name: "Print / save PDF", exact: true }),

@@ -1,7 +1,7 @@
 "use client";
 import { useState, type CSSProperties } from "react";
 import type { TastingConfig } from "@/lib/tasting";
-import { fermentationLabels } from "@/lib/tasting-questions";
+import { coffeeCountries, fermentationLabels } from "@/lib/tasting-questions";
 import { eventTheme } from "@/lib/event-themes";
 import { Modal } from "../ui";
 import { SampleIdentity } from "./sample-identity";
@@ -114,6 +114,11 @@ export function TastingPrintCards({
                       <dl>
                         {Object.entries({
                           Origin: coffee.origin,
+                          Country:
+                            coffeeCountries.find(
+                              (country) => country.id === coffee.country,
+                            )?.name || coffee.country,
+                          Continent: coffee.continent,
                           Processing:
                             coffee.processingDescription || coffee.process,
                           Fermentation: fermentationLabels[coffee.fermentation],
