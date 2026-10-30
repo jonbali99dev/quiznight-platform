@@ -9,6 +9,7 @@ import {
 import { correctAnswer, sampleQuestions } from "@/lib/tasting-questions";
 import { presentationPage, presentationSections } from "@/lib/tasting-results";
 import { TastingStage } from "./tasting-display";
+import { RevealControls } from "./reveal-controls";
 
 export function TastingPresentationPreview({
   config,
@@ -18,7 +19,8 @@ export function TastingPresentationPreview({
   title: string;
 }) {
   const [section, setSection] = useState("join"),
-    [page, setPage] = useState(0);
+    [page, setPage] = useState(0),
+    [step, setStep] = useState(0);
   const publicConfig = publicTastingConfig(config);
   const state: TastingState = {
     id: "preview",
@@ -35,11 +37,12 @@ export function TastingPresentationPreview({
     submittedCount: 20,
     presentationSection: section,
     presentationPage: page,
-    standings: Array.from({ length: 12 }, (_, i) => ({
+    presentationStep: step,
+    standings: Array.from({ length: 20 }, (_, i) => ({
       id: `preview-${i}`,
       name: `Participant ${i + 1}`,
       rank: i + 1,
-      score: (12 - i) * 100,
+      score: (20 - i) * 100,
       submittedAt: "",
       elapsedMs: (10 + i) * 60000,
     })),
@@ -103,12 +106,14 @@ export function TastingPresentationPreview({
               onClick={() => {
                 setSection(id);
                 setPage(0);
+                setStep(0);
               }}
             >
               {label}
             </button>
           ))}
       </nav>
+      <RevealControls state={state} onStep={setStep} />
       <div
         className="tasting-preview-screen event-themed"
         {...eventThemeProps(config.eventTheme)}
@@ -120,7 +125,10 @@ export function TastingPresentationPreview({
           <button
             className="button secondary"
             disabled={paging.page === 0}
-            onClick={() => setPage(paging.page - 1)}
+            onClick={() => {
+              setPage(paging.page - 1);
+              setStep(0);
+            }}
           >
             Previous page
           </button>
@@ -130,7 +138,10 @@ export function TastingPresentationPreview({
           <button
             className="button secondary"
             disabled={paging.page + 1 === paging.pages}
-            onClick={() => setPage(paging.page + 1)}
+            onClick={() => {
+              setPage(paging.page + 1);
+              setStep(0);
+            }}
           >
             Next page
           </button>

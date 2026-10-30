@@ -52,36 +52,22 @@ export function rankedCoffees(samples: Sample[]) {
     index: i,
   }));
 }
-export function accuracyScale(samples: Sample[]) {
-  const max = Math.max(1, ...samples.map((s) => s.total));
-  const magnitude = 10 ** Math.floor(Math.log10(max / 4 || 1));
-  const step =
-    [1, 2, 5, 10]
-      .map((n) => n * magnitude)
-      .find((n) => n >= max / 4 && n >= 1) || 1;
-  const ceiling = Math.ceil(max / step) * step;
-  return {
-    max: ceiling,
-    ticks: Array.from(
-      { length: Math.round(ceiling / step) + 1 },
-      (_, i) => i * step,
-    ),
-  };
-}
-
 export function presentationPages(
   config: PublicTastingConfig,
   section: string,
-  standingsCount: number,
 ) {
-  if (section === "standings")
-    return Math.max(1, Math.ceil(standingsCount / 10));
+  if (section === "standings") return 1;
   return ["coffees", "favourites"].includes(section) &&
     config.presentation?.cardLayout === "paged"
     ? Math.max(
         1,
         Math.ceil(
-          config.samples.length / (config.presentation.cardsPerPage || 6),
+          (section === "favourites"
+            ? Math.min(
+                config.samples.length,
+                config.presentation.favouriteLimit ?? 3,
+              )
+            : config.samples.length) / (config.presentation.cardsPerPage || 6),
         ),
       )
     : 1;
@@ -93,11 +79,7 @@ export function presentationPage(
   >,
   section = state.presentationSection || "join",
 ) {
-  const pages = presentationPages(
-    state.config,
-    section,
-    state.standings.length,
-  );
+  const pages = presentationPages(state.config, section);
   return {
     page: Math.max(0, Math.min(pages - 1, state.presentationPage || 0)),
     pages,

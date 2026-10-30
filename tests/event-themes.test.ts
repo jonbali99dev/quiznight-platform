@@ -8,7 +8,6 @@ import {
 } from "../src/lib/event-themes";
 import { chartPalette } from "../src/lib/chart-style";
 import {
-  accuracyScale,
   orderedSamples,
   rankedCoffees,
 } from "../src/lib/tasting-results";
@@ -110,15 +109,5 @@ describe("coffee result comparisons", () => {
       ["D", 3],
       ["A", 4],
     ]);
-  });
-  it("keeps every stack on a shared non-zero count scale including empty rounds", () => {
-    for (const total of [0, 1, 2, 6, 15, 25, 99, 1000]) {
-      const scale = accuracyScale([sample("A", 0, total)]);
-      expect(scale.max).toBeGreaterThanOrEqual(Math.max(1, total));
-      expect(scale.ticks.at(-1)).toBe(scale.max);
-      expect(scale.ticks.every(Number.isInteger)).toBe(true);
-      expect(scale.ticks.length).toBeGreaterThan(1);
-      expect(scale.ticks.length).toBeLessThanOrEqual(6);
-    }
   });
 });

@@ -34,6 +34,7 @@ import { Modal } from "../ui";
 import { EventThemePicker } from "../event-theme-picker";
 import { QuestionBlocksEditor } from "./question-blocks-editor";
 import { QuestionAnswerKey } from "./question-answer-key";
+import { TastingPrintCards } from "./tasting-print-cards";
 export function TastingSettings({
   config,
   title,
@@ -207,6 +208,7 @@ export function TastingSettings({
         )}
         <section className="tasting-panel">
           <h2>Coffees</h2>
+          <TastingPrintCards config={config} title={title} />
           <p className="small muted">
             Colours follow each coffee through selections and results. Correct
             matches stay private until reveal.
@@ -596,12 +598,35 @@ export function TastingSettings({
         </section>
       </div>
       <aside className="tasting-setup-aside">
-        <section className="tasting-panel">
-          <h2>Presentation & quiz master</h2>
+        <details className="tasting-panel settings-group" open>
+          <summary>Theme & participant display</summary>
           <EventThemePicker
             value={config.eventTheme}
             onChange={(eventTheme) => patch({ eventTheme })}
           />
+          <label>
+            Sample images
+            <select
+              value={
+                config.sampleIconSet ??
+                (config.eventTheme === "halloween" ? "halloween" : "none")
+              }
+              onChange={(e) =>
+                patch({ sampleIconSet: e.target.value as "none" | "halloween" })
+              }
+            >
+              <option value="none">Letters / numbers</option>
+              <option value="halloween">Halloween icons</option>
+            </select>
+          </label>
+          <label className="inline-check">
+            <input
+              type="checkbox"
+              checked={config.participantIcons ?? false}
+              onChange={(e) => patch({ participantIcons: e.target.checked })}
+            />
+            Let participants choose a character
+          </label>
           <label className="inline-check">
             <input
               type="checkbox"
@@ -610,13 +635,13 @@ export function TastingSettings({
             />
             Personal notes on phones
           </label>
-        </section>
-        <section className="tasting-panel">
-          <h3>
+        </details>
+        <details className="tasting-panel settings-group">
+          <summary>
             {config.mode === "identify"
               ? "Coffee questions"
               : "Matching points"}
-          </h3>
+          </summary>
           <p className="small muted">
             {config.mode === "identify"
               ? "Switch questions on or off for each coffee card. External questions are managed in their own blocks."
@@ -731,23 +756,130 @@ export function TastingSettings({
               />
             </label>
           )}
-          <label className="inline-check">
+        </details>
+        <details className="tasting-panel settings-group">
+          <summary className="settings-switch-heading">
+            <span>Coffee favourites</span>
             <input
               type="checkbox"
+              aria-label="Enable coffee ratings"
               checked={config.ratings || false}
               onChange={(e) => patch({ ratings: e.target.checked })}
+              onClick={(e) => e.stopPropagation()}
             />
-            Coffee upvotes / downvotes
-          </label>
+          </summary>
           {config.ratings && (
-            <p className="small muted">
-              6 positive and 6 negative points per participant. Each sample: −3
-              to +3. Ratings don’t change quiz scores.
-            </p>
+            <>
+              <label className="inline-check">
+                <input
+                  type="checkbox"
+                  checked={config.negativeRatings !== false}
+                  onChange={(e) => patch({ negativeRatings: e.target.checked })}
+                />
+                Allow dislikes
+              </label>
+              <label className="inline-check">
+                <input
+                  type="checkbox"
+                  checked={
+                    presentation.showDislikes ??
+                    config.negativeRatings !== false
+                  }
+                  onChange={(e) =>
+                    patch({
+                      presentation: {
+                        ...presentation,
+                        showDislikes: e.target.checked,
+                      },
+                    })
+                  }
+                />
+                Show dislike totals in results
+              </label>
+              <p className="small muted">
+                6 positive
+                {config.negativeRatings !== false ? " and 6 negative" : ""}{" "}
+                points per participant. Up to 3 per sample. Ratings don’t change
+                quiz scores.
+              </p>
+            </>
           )}
-        </section>
-        <section className="tasting-panel">
-          <h3>Presentation</h3>
+          <label>
+            Favourite coffees to display
+            <input
+              type="number"
+              min={1}
+              max={30}
+              value={presentation.favouriteLimit ?? 3}
+              onChange={(e) =>
+                patch({
+                  presentation: {
+                    ...presentation,
+                    favouriteLimit: Number(e.target.value),
+                  },
+                })
+              }
+            />
+          </label>
+        </details>
+        <details className="tasting-panel settings-group">
+          <summary className="settings-switch-heading">
+            <span>Presentation & reveals</span>
+            <input
+              type="checkbox"
+              aria-label="Presenter-controlled reveals"
+              checked={presentation.manualReveal ?? false}
+              onChange={(e) =>
+                patch({
+                  presentation: {
+                    ...presentation,
+                    manualReveal: e.target.checked,
+                  },
+                })
+              }
+              onClick={(e) => e.stopPropagation()}
+            />
+          </summary>
+          <label>
+            Contestants to display
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={presentation.standingsLimit ?? 15}
+              onChange={(e) =>
+                patch({
+                  presentation: {
+                    ...presentation,
+                    standingsLimit: Number(e.target.value),
+                  },
+                })
+              }
+            />
+          </label>
+          {presentation.manualReveal && (
+            <label>
+              Top places to reveal individually
+              <input
+                type="number"
+                min={0}
+                max={15}
+                value={presentation.individualReveals ?? 3}
+                onChange={(e) =>
+                  patch({
+                    presentation: {
+                      ...presentation,
+                      individualReveals: Number(e.target.value),
+                    },
+                  })
+                }
+              />
+              <small>
+                Lower visible places appear together. Tied places reveal
+                together, counting down to first.
+              </small>
+            </label>
+          )}
           <p className="small muted">
             Host and sponsor logos appear on the projector and participant
             answer page. Upload an image or use a public HTTPS image link.
@@ -949,7 +1081,7 @@ export function TastingSettings({
               }
             </label>
           ))}
-        </section>
+        </details>
       </aside>
       {q && (
         <Modal title={`Options: ${q.label}`} onClose={() => setEditing(null)}>

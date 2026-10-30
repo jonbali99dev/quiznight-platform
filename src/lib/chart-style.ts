@@ -1,14 +1,6 @@
 import type { PresentationSettings } from "./model";
 import { eventTheme } from "./event-themes";
 
-export const defaultChartColors = [
-  "#6650d6",
-  "#ed6978",
-  "#229e92",
-  "#dfab3a",
-  "#477ac8",
-] as const;
-
 // Older decks have no palette; malformed stored values also use the defaults.
 export function chartPalette(settings?: PresentationSettings): string[] {
   return eventTheme(settings?.eventTheme).palette.map((fallback, i) => {

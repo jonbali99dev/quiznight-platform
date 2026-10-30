@@ -5,6 +5,7 @@ import { api, ensurePlayer } from "@/lib/supabase";
 import { useTasting } from "@/lib/use-tasting";
 import { Brand, Notice } from "../ui";
 import { TastingForm } from "./tasting-form";
+import { TastingIconPicker } from "./tasting-icon-picker";
 function RegisteredTasting({ code }: { code: string }) {
   const { state, error, refresh } = useTasting({ code }, "player");
   return (
@@ -32,13 +33,15 @@ export function TastingParticipant({ code }: { code: string }) {
       title: string;
       instructions: string;
       status: string;
+      participantIcons?: boolean;
     } | null>(null),
     [joined, setJoined] = useState(false),
     [ready, setReady] = useState(false),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [name, setName] = useState(""),
-    [email, setEmail] = useState("");
+    [email, setEmail] = useState(""),
+    [avatar, setAvatar] = useState("halloween-01");
   useEffect(() => {
     let active = true;
     setReady(false);
@@ -65,6 +68,7 @@ export function TastingParticipant({ code }: { code: string }) {
           title: string;
           instructions: string;
           status: string;
+          participantIcons?: boolean;
         }>("tasting_info", { code }, "player");
         if (active) {
           setInfo(result);
@@ -107,7 +111,16 @@ export function TastingParticipant({ code }: { code: string }) {
                 setError("");
                 void (async () => {
                   try {
-                    await api("tasting_join", { code, name, email }, "player");
+                    await api(
+                      "tasting_join",
+                      {
+                        code,
+                        name,
+                        email,
+                        ...(info.participantIcons ? { avatar } : {}),
+                      },
+                      "player",
+                    );
                     localStorage.setItem(`tasting-joined:${code}`, "yes");
                     setJoined(true);
                   } catch (err) {
@@ -139,6 +152,9 @@ export function TastingParticipant({ code }: { code: string }) {
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </label>
+              {info.participantIcons && (
+                <TastingIconPicker value={avatar} onChange={setAvatar} />
+              )}
               <p className="small muted">
                 No email verification. Your email is visible only to you and the
                 organiser. Your name appears in results.

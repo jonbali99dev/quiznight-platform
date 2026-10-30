@@ -7,6 +7,7 @@ export function tastingPollMs(
   role: ClientRole,
   status?: string,
 ): number | null {
+  if (role === "display" && status === "revealed") return 1000;
   if (role !== "player") return 5000;
   if (status === "revealed") return null; // Published results are immutable on phones.
   return status === "draft" ? 10000 : 15000;

@@ -4491,26 +4491,6 @@ input:disabled {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.tasting-result-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-  gap: 16px;
-  margin-top: 16px;
-}
-.tasting-result-cards header {
-  display: grid;
-  gap: 10px;
-}
-.accuracy-track {
-  height: 10px;
-  background: #ece9ef;
-  border-radius: 5px;
-  overflow: hidden;
-}
-.accuracy-track > div {
-  height: 100%;
-  transition: width 0.8s ease;
-}
 .coffee-vote-totals {
   display: flex;
   gap: 12px;
@@ -4633,14 +4613,6 @@ input:disabled {
   .coffee-bank-rail {
     width: 24px;
   }
-  .tasting-result-cards .tasting-panel {
-    padding: 16px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .accuracy-track > div {
-    transition: none;
-  }
 }
 
 .standing-time {
@@ -4656,14 +4628,6 @@ input:disabled {
   aspect-ratio: auto;
   height: 100%;
   padding: 0;
-}
-.tasting-standings-frame .standings > div {
-  padding-block: 0.4cqw;
-  font-size: 1.6cqw;
-}
-.tasting-standings-frame .standings .team-avatar {
-  width: 2.5cqw;
-  height: 2.5cqw;
 }
 
 .question-answer-key {
@@ -5239,4 +5203,234 @@ input:disabled {
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 6px;
+}
+
+/* Tasting setup and event-day presentation controls. */
+.settings-group > summary {
+  cursor: pointer;
+  font-weight: 800;
+  font-size: 1.05rem;
+  padding-block: 4px;
+}
+.settings-group[open] > summary {
+  margin-bottom: 16px;
+}
+.settings-switch-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.settings-switch-heading span {
+  flex: 1;
+}
+.settings-switch-heading::before {
+  content: "▸";
+}
+.settings-group[open] > .settings-switch-heading::before {
+  content: "▾";
+}
+.settings-group > label {
+  margin-block: 12px;
+}
+.settings-group input[type="number"] {
+  max-width: 140px;
+}
+.reveal-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-block: 12px;
+}
+.sample-identity-tile,
+.coffee-letter-tile:has(img) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #f8e8ce;
+  color: #17131e;
+}
+.sample-identity-tile img,
+.coffee-letter-tile img {
+  width: 80%;
+  height: 80%;
+  object-fit: contain;
+}
+.halloween-avatar {
+  background: #f8e8ce;
+  padding: 3px;
+}
+.tasting-icon-picker img {
+  display: block;
+  background: #f8e8ce;
+  border-radius: 6px;
+}
+.tasting-rankings strong:has(.team-avatar) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.coffee-result-placeholder {
+  min-height: 0;
+  border: 1px dashed var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  font-size: var(--card-font, 1rem);
+  color: var(--muted);
+  background: var(--surface);
+}
+.coffee-result-placeholder > b {
+  font-size: 3em;
+}
+.coffee-result-placeholder .sample-identity-tile {
+  width: 3em;
+  height: 3em;
+}
+.ranking-concealed {
+  opacity: 0.65;
+}
+.tasting-standings-frame .standings {
+  height: 100%;
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 0.2cqw;
+}
+.tasting-standings-frame .standings > div {
+  padding-block: 0;
+  font-size: min(1.6cqw, calc(26cqw / var(--standing-count, 15)));
+}
+.tasting-standings-frame .standings :is(.team-avatar, .rank-medal) {
+  width: min(2.5cqw, calc(35cqw / var(--standing-count, 15)));
+  height: min(2.5cqw, calc(35cqw / var(--standing-count, 15)));
+  flex-shrink: 0;
+}
+.tasting-standings-frame .score-bar-track {
+  height: min(2.5cqw, calc(30cqw / var(--standing-count, 15)));
+}
+.coffee-result-card {
+  animation: coffee-card-arrive 0.35s ease-out both;
+}
+@keyframes coffee-card-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coffee-result-card {
+    animation: none;
+  }
+}
+
+.modal:has(.tasting-print-sheet) {
+  width: min(1000px, 95vw);
+}
+.tasting-print-sheet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4mm;
+  padding: 12px 0;
+  color: #19151f;
+  background: #fff;
+}
+.tasting-print-card {
+  width: var(--print-width);
+  min-height: var(--print-height);
+  border: 0.3mm solid var(--print-accent, #aaa);
+  padding: 6mm;
+  break-inside: avoid;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 3mm;
+  overflow-wrap: anywhere;
+  font:
+    11pt/1.35 "Lato",
+    sans-serif;
+  background: #fff;
+  color: #19151f;
+}
+.tasting-print-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 4mm;
+  font:
+    800 20pt/1.2 "Lato",
+    sans-serif;
+  margin: 0;
+}
+.tasting-print-card .sample-identity-tile {
+  width: 18mm;
+  height: 18mm;
+  background: #fff;
+}
+.tasting-print-card.labels {
+  align-items: center;
+  justify-content: center;
+}
+.tasting-print-card.labels h2 {
+  flex-direction: column;
+  text-align: center;
+}
+.tasting-print-card.labels .sample-identity-tile {
+  width: 28mm;
+  height: 28mm;
+}
+.tasting-print-card :is(h3, h4, p, dl, dd) {
+  margin: 0;
+}
+.tasting-print-card dt {
+  font-weight: bold;
+}
+.tasting-print-card dl > div {
+  margin-block: 2mm;
+}
+.tasting-print-card > small {
+  margin-top: auto;
+  color: #555;
+  font-size: 8pt;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+  body:has(.tasting-print-sheet)
+    *:not(:has(.tasting-print-sheet)):not(.tasting-print-sheet):not(
+      .tasting-print-sheet *
+    ) {
+    display: none !important;
+  }
+  body:has(.tasting-print-sheet),
+  body:has(.tasting-print-sheet) :has(.tasting-print-sheet) {
+    position: static !important;
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    transform: none !important;
+    background: white !important;
+  }
+  .tasting-print-sheet {
+    display: block !important;
+    padding: 0;
+    font-size: 0;
+    print-color-adjust: exact;
+  }
+  .tasting-print-card {
+    display: inline-flex;
+    vertical-align: top;
+    margin: 0 4mm 4mm 0;
+  }
 }
