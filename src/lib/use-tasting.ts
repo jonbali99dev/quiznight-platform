@@ -21,6 +21,9 @@ export function useTasting(
       const run = async () => {
         try {
           if (role !== "host") await ensurePlayer(role);
+          // A remount or event change may finish authentication for an obsolete
+          // request. Stop before issuing a second form read for that generation.
+          if (epoch !== generation.current) return;
           const previous = snapshot.current;
           let next = await api<Partial<TastingState> & { submitted?: boolean }>(
             full || !previous ? "tasting_state" : "tasting_pulse",
@@ -63,10 +66,13 @@ export function useTasting(
     },
     [id, code, token, role],
   );
-  const refresh = useCallback(async () => {
-    if (pending.current) await pending.current;
-    await request(true);
-  }, [request]);
+  const refresh = useCallback(
+    async (full = true) => {
+      if (pending.current) await pending.current;
+      await request(full);
+    },
+    [request],
+  );
   useEffect(() => {
     generation.current++;
     snapshot.current = null;

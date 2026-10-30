@@ -64,6 +64,9 @@ export const tastingConfigSchema = z
     questionBlocks: z.array(questionBlockSchema).max(20).optional(),
     personalNotes: z.boolean().optional(),
     ratings: z.boolean().optional(),
+    negativeRatings: z.boolean().optional(),
+    sampleIconSet: z.enum(["none", "halloween"]).optional(),
+    participantIcons: z.boolean().optional(),
     eventAnswerKeys: z
       .record(z.string().min(1).max(80), z.string().max(2000))
       .optional(),
@@ -92,6 +95,11 @@ export const tastingConfigSchema = z
           .union([z.literal(4), z.literal(6), z.literal(9)])
           .optional(),
         footer: z.string().max(300).optional(),
+        favouriteLimit: z.number().int().min(1).max(30).optional(),
+        standingsLimit: z.number().int().min(1).max(50).optional(),
+        individualReveals: z.number().int().min(0).max(15).optional(),
+        manualReveal: z.boolean().optional(),
+        showDislikes: z.boolean().optional(),
         showJoin: z.boolean(),
         showProgress: z.boolean(),
         showCoffees: z.boolean(),
@@ -382,8 +390,10 @@ export type TastingState = {
   shareNames?: boolean;
   presentationSection?: string;
   presentationPage?: number;
+  presentationStep?: number;
 };
 export type TastingResults = {
+  display?: { favouriteLimit?: number; showDislikes?: boolean };
   ratings?: boolean;
   submitted: number;
   samples: {

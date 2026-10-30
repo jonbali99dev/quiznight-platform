@@ -11,9 +11,13 @@ export function Standings({
   animate = revealed,
   role = "host",
   times,
+  limit = 10,
+  visibleIds,
 }: {
   standings: Standing[];
   times?: Record<string, string>;
+  limit?: number;
+  visibleIds?: Set<string>;
   revealed: boolean;
   palette: string[];
   motion?: PresentationSettings["motion"];
@@ -21,18 +25,21 @@ export function Standings({
   role?: "host" | "player" | "display";
 }) {
   const root = useRef<HTMLDivElement>(null);
-  const visible = standings.slice(0, 10);
+  const animatedValues = useRef(new Map<string, string>());
+  const visible = standings.slice(0, limit);
   const max = Math.max(
     1,
     ...visible.flatMap((team) => [team.score, team.previousScore || 0]),
   );
   const signature = JSON.stringify(
-    visible.map((team, i) => ({
-      id: team.id,
-      score: team.score,
-      previous: team.previousScore || 0,
-      delay: Math.min(i, 5) * 120 + 300,
-    })),
+    visible
+      .filter((team) => !visibleIds || visibleIds.has(team.id))
+      .map((team, i) => ({
+        id: team.id,
+        score: team.score,
+        previous: team.previousScore || 0,
+        delay: Math.min(i, 5) * 120 + 300,
+      })),
   );
   useEffect(() => {
     if (
@@ -42,12 +49,18 @@ export function Standings({
         window.matchMedia("(prefers-reduced-motion: reduce)").matches)
     )
       return;
-    const values = JSON.parse(signature) as {
+    const candidates = JSON.parse(signature) as {
       id: string;
       score: number;
       previous: number;
       delay: number;
     }[];
+    const values = candidates.filter((value) => {
+      const fingerprint = `${value.previous}:${value.score}`;
+      if (animatedValues.current.get(value.id) === fingerprint) return false;
+      animatedValues.current.set(value.id, fingerprint);
+      return true;
+    });
     const nodes = new Map(
       Array.from(
         root.current?.querySelectorAll<HTMLElement>(".score-value") || [],
@@ -97,56 +110,69 @@ export function Standings({
       role="list"
       aria-label="Standings"
     >
-      {visible.map((team, i) => (
-        <div
-          key={team.id}
-          role="listitem"
-          aria-label={`${team.rank}. ${team.name}, ${team.score.toLocaleString()} points${times?.[team.id] ? `, submitted in ${times[team.id]}` : ""}`}
-          className={team.rank === 1 ? "winner" : ""}
-          style={
-            {
-              "--rank-delay": `${Math.min(i, 5) * 120}ms`,
-              "--chart-color": palette[(team.colorIndex ?? i) % palette.length],
-              "--score-from": Math.max(0, team.previousScore || 0) / max,
-              "--score-to": Math.max(0, team.score) / max,
-              ...(team.previousRank
-                ? {
-                    "--shuffle-offset": `calc(${Math.max(-5, Math.min(5, team.previousRank - team.rank)) * 38} * 100cqw / 960)`,
-                  }
-                : {}),
-            } as CSSProperties
-          }
-        >
-          <b aria-hidden="true">
-            <span className="score-value" data-score-id={team.id}>
-              {team.score.toLocaleString()}
-            </span>
-            <small> pts</small>
-          </b>
-          <div className="ranking-meter">
-            <div className="score-bar-track" aria-hidden="true">
-              <div className="score-bar-fill" />
-            </div>
-            <span className="ranking-label" title={team.name}>
-              <TeamAvatar avatar={team.avatar} role={role} />
-              {team.rank <= 3 && (
-                <span
-                  className={`rank-medal medal-${team.rank}`}
-                  aria-hidden="true"
-                >
-                  {team.rank}
-                </span>
-              )}
-              <strong>
-                {team.name}
-                {times?.[team.id] && (
-                  <small className="standing-time">{times[team.id]}</small>
-                )}
-              </strong>
-            </span>
+      {visible.map((team, i) =>
+        visibleIds && !visibleIds.has(team.id) ? (
+          <div
+            key={team.id}
+            className="ranking-concealed"
+            role="listitem"
+            aria-label={`Place ${team.rank} awaiting reveal`}
+          >
+            <b>{team.rank}</b>
+            <span>Awaiting reveal</span>
           </div>
-        </div>
-      ))}
+        ) : (
+          <div
+            key={team.id}
+            role="listitem"
+            aria-label={`${team.rank}. ${team.name}, ${team.score.toLocaleString()} points${times?.[team.id] ? `, submitted in ${times[team.id]}` : ""}`}
+            className={team.rank === 1 ? "winner" : ""}
+            style={
+              {
+                "--rank-delay": `${Math.min(i, 5) * 120}ms`,
+                "--chart-color":
+                  palette[(team.colorIndex ?? i) % palette.length],
+                "--score-from": Math.max(0, team.previousScore || 0) / max,
+                "--score-to": Math.max(0, team.score) / max,
+                ...(team.previousRank
+                  ? {
+                      "--shuffle-offset": `calc(${Math.max(-5, Math.min(5, team.previousRank - team.rank)) * 38} * 100cqw / 960)`,
+                    }
+                  : {}),
+              } as CSSProperties
+            }
+          >
+            <b aria-hidden="true">
+              <span className="score-value" data-score-id={team.id}>
+                {team.score.toLocaleString()}
+              </span>
+              <small> pts</small>
+            </b>
+            <div className="ranking-meter">
+              <div className="score-bar-track" aria-hidden="true">
+                <div className="score-bar-fill" />
+              </div>
+              <span className="ranking-label" title={team.name}>
+                <TeamAvatar avatar={team.avatar} role={role} />
+                {team.rank <= 3 && (
+                  <span
+                    className={`rank-medal medal-${team.rank}`}
+                    aria-hidden="true"
+                  >
+                    {team.rank}
+                  </span>
+                )}
+                <strong>
+                  {team.name}
+                  {times?.[team.id] && (
+                    <small className="standing-time">{times[team.id]}</small>
+                  )}
+                </strong>
+              </span>
+            </div>
+          </div>
+        ),
+      )}
     </div>
   );
 }

@@ -1,7 +1,14 @@
-import type { TastingResults, TastingStanding } from "@/lib/tasting";
+import type {
+  PublicTastingConfig,
+  TastingResults,
+  TastingStanding,
+} from "@/lib/tasting";
 import type { CSSProperties } from "react";
 import { Heart, HeartCrack } from "lucide-react";
 import { orderedSamples, rankedCoffees } from "@/lib/tasting-results";
+import { tastingPresentation } from "@/lib/tasting-presentation";
+import { SampleIdentity } from "./sample-identity";
+import { TeamAvatar } from "../team-avatar";
 export function submissionDuration(ms?: number | null) {
   if (ms == null) return "—";
   const seconds = Math.floor(ms / 1000);
@@ -16,7 +23,10 @@ export function TastingStandings({
     <ol className="tasting-rankings">
       {standings.map((person) => (
         <li key={person.id} value={person.rank}>
-          <strong>{person.name}</strong>
+          <strong>
+            {person.avatar && <TeamAvatar avatar={person.avatar} />}
+            {person.name}
+          </strong>
           <span>{person.score.toLocaleString()} pts</span>
           <time
             aria-label="Submission duration"
@@ -42,12 +52,14 @@ function CoffeeCard({
   className = "",
   style,
   rank,
+  config,
 }: {
   sample: TastingResults["samples"][number];
   children?: React.ReactNode;
   className?: string;
   style?: CSSProperties;
   rank?: number;
+  config?: PublicTastingConfig;
 }) {
   return (
     <article
@@ -62,7 +74,7 @@ function CoffeeCard({
           style={{ background: sample.coffee.color || "#cdc5e4" }}
           aria-label={`Sample ${sample.label}`}
         >
-          {sample.label}
+          <SampleIdentity label={sample.label} config={config} tileOnly />
         </span>
         <h3
           title={[sample.coffee.roaster, sample.coffee.name]
@@ -99,12 +111,16 @@ export function TastingResultsView({
   page,
   pageSize,
   compact = false,
+  config,
+  visibleIds,
 }: {
   summary: TastingResults;
   section?: "all" | "coffees" | "favourites";
   page?: number;
   pageSize?: number;
   compact?: boolean;
+  config?: PublicTastingConfig;
+  visibleIds?: Set<string>;
 }) {
   const ordered = orderedSamples(summary.samples);
   const paged = <T,>(items: T[]) =>
@@ -112,10 +128,23 @@ export function TastingResultsView({
       ? items.slice((page || 0) * pageSize, ((page || 0) + 1) * pageSize)
       : items;
   const samples = paged(ordered);
-  const visibleCount = pageSize
-    ? Math.min(pageSize, summary.samples.length)
-    : summary.samples.length;
-  const columns = Math.max(1, Math.ceil(Math.sqrt(visibleCount)));
+  const settings = config
+    ? tastingPresentation(config)
+    : {
+        favouriteLimit: summary.display?.favouriteLimit ?? 3,
+        showDislikes: summary.display?.showDislikes ?? true,
+      };
+  const favourites = rankedCoffees(summary.samples).slice(
+    0,
+    settings.favouriteLimit,
+  );
+  const count =
+    section === "favourites" ? favourites.length : summary.samples.length;
+  const visibleCount = pageSize ? Math.min(pageSize, count) : count;
+  const columns =
+    section === "favourites" && visibleCount <= 3
+      ? Math.max(1, visibleCount)
+      : Math.max(1, Math.ceil(Math.sqrt(visibleCount)));
   const gridStyle = compact
     ? ({
         "--reveal-columns": columns,
@@ -147,53 +176,68 @@ export function TastingResultsView({
             </span>
           </p>
           <div className="coffee-reveal-grid">
-            {samples.map((sample) => (
-              <CoffeeCard sample={sample} key={sample.id || sample.label}>
-                {compact && sample.attributes.length > 0 && (
-                  <p
-                    className="small coffee-attribute-answers"
-                    title={sample.attributes
-                      .map((a) => `${a.label}: ${a.answer || "—"}`)
-                      .join(" · ")}
-                  >
-                    {sample.attributes
-                      .map((a) => `${a.label}: ${a.answer || "—"}`)
-                      .join(" · ")}
-                  </p>
-                )}
-                {!compact &&
-                  sample.attributes.map((a) => (
-                    <p className="small" key={a.label}>
-                      {a.label}
-                      {a.answer ? ` · ${a.answer}` : ""}: {a.correct}/{a.total}{" "}
-                      correct
-                    </p>
-                  ))}
-                <div
-                  className="coffee-accuracy"
-                  role="img"
-                  aria-label={`Sample ${sample.label}: ${sample.correct} correct, ${sample.total - sample.correct} incorrect, ${sample.total} submissions`}
+            {samples.map((sample) =>
+              visibleIds && !visibleIds.has(sample.id) ? (
+                <article
+                  className="coffee-result-placeholder"
+                  key={sample.id}
+                  aria-label={`Sample ${sample.label} awaiting reveal`}
                 >
-                  <b>
-                    {sample.correct}/{sample.total} correct
-                  </b>
-                  <div className="coffee-proportion-bar">
-                    <span
-                      className="accuracy-correct"
-                      style={{
-                        width: `${sample.total ? (100 * sample.correct) / sample.total : 0}%`,
-                      }}
-                    />
-                    <span
-                      className="accuracy-wrong"
-                      style={{
-                        width: `${sample.total ? (100 * (sample.total - sample.correct)) / sample.total : 0}%`,
-                      }}
-                    />
+                  <SampleIdentity label={sample.label} config={config} />
+                  <span>Awaiting reveal</span>
+                </article>
+              ) : (
+                <CoffeeCard
+                  sample={sample}
+                  config={config}
+                  key={sample.id || sample.label}
+                >
+                  {compact && sample.attributes.length > 0 && (
+                    <p
+                      className="small coffee-attribute-answers"
+                      title={sample.attributes
+                        .map((a) => `${a.label}: ${a.answer || "—"}`)
+                        .join(" · ")}
+                    >
+                      {sample.attributes
+                        .map((a) => `${a.label}: ${a.answer || "—"}`)
+                        .join(" · ")}
+                    </p>
+                  )}
+                  {!compact &&
+                    sample.attributes.map((a) => (
+                      <p className="small" key={a.label}>
+                        {a.label}
+                        {a.answer ? ` · ${a.answer}` : ""}: {a.correct}/
+                        {a.total} correct
+                      </p>
+                    ))}
+                  <div
+                    className="coffee-accuracy"
+                    role="img"
+                    aria-label={`Sample ${sample.label}: ${sample.correct} correct, ${sample.total - sample.correct} incorrect, ${sample.total} submissions`}
+                  >
+                    <b>
+                      {sample.correct}/{sample.total} correct
+                    </b>
+                    <div className="coffee-proportion-bar">
+                      <span
+                        className="accuracy-correct"
+                        style={{
+                          width: `${sample.total ? (100 * sample.correct) / sample.total : 0}%`,
+                        }}
+                      />
+                      <span
+                        className="accuracy-wrong"
+                        style={{
+                          width: `${sample.total ? (100 * (sample.total - sample.correct)) / sample.total : 0}%`,
+                        }}
+                      />
+                    </div>
                   </div>
-                </div>
-              </CoffeeCard>
-            ))}
+                </CoffeeCard>
+              ),
+            )}
           </div>
         </section>
       )}
@@ -201,13 +245,25 @@ export function TastingResultsView({
         <section aria-label="Coffee favourites">
           <h2>Coffee favourites</h2>
           <div className="favourite-grid">
-            {paged(rankedCoffees(summary.samples)).map(({ sample, rank }) => {
+            {paged(favourites).map(({ sample, rank }) => {
+              if (visibleIds && !visibleIds.has(sample.id))
+                return (
+                  <article
+                    className="coffee-result-placeholder"
+                    key={sample.id}
+                    aria-label={`Place ${rank} awaiting reveal`}
+                  >
+                    <b>{rank}</b>
+                    <span>Awaiting reveal</span>
+                  </article>
+                );
               const podium = rank <= 3 && sample.net > 0,
                 negative = sample.net < 0;
               return (
                 <CoffeeCard
                   key={sample.id || sample.label}
                   sample={sample}
+                  config={config}
                   className={`${podium ? "podium" : ""} ${negative ? "negative" : ""}`}
                   rank={podium ? rank : undefined}
                   style={
@@ -223,7 +279,9 @@ export function TastingResultsView({
                 >
                   <div className="coffee-vote-totals">
                     <span>+{sample.positive} liked</span>
-                    <span>−{sample.negative} disliked</span>
+                    {settings?.showDislikes !== false && (
+                      <span>−{sample.negative} disliked</span>
+                    )}
                   </div>
                   <strong
                     className="coffee-heart-score"

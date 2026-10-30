@@ -15,6 +15,8 @@ import { EventSharing } from "../event-sharing";
 import { Login } from "../login";
 import { TastingClock } from "./tasting-form";
 import { TastingStandings, TastingResultsView } from "./tasting-results";
+import { RevealControls } from "./reveal-controls";
+import { TastingPrintCards } from "./tasting-print-cards";
 function csvCell(value: unknown) {
   const text = String(value ?? "");
   return `"${(/^[=+\-@\t\r]/.test(text) ? "'" : "") + text.replaceAll('"', '""')}"`;
@@ -32,17 +34,22 @@ function Dashboard({ id }: { id: string }) {
     const url = `${location.origin}/join?code=${state.code}`;
     setJoinUrl(url);
   }, [state?.code]);
-  async function task(fn: () => Promise<void>) {
+  async function task(fn: () => Promise<void>, full = true) {
     setBusy(true);
     setMessage("");
     try {
       await fn();
-      await refresh();
+      await refresh(full);
     } catch (e) {
       setMessage((e as Error).message);
     } finally {
       setBusy(false);
     }
+  }
+  async function present(section: string, page = 0, step = 0) {
+    await task(async () => {
+      await api("tasting_present", { id, section, page, step });
+    }, false);
   }
   async function command(command: string) {
     await task(async () => {
@@ -171,29 +178,33 @@ function Dashboard({ id }: { id: string }) {
                     ) &&
                       state.status !== "revealed")
                   }
-                  onClick={() =>
-                    void task(async () => {
-                      await api("tasting_present", { id, section });
-                    })
-                  }
+                  onClick={() => void present(section)}
                 >
                   {section[0].toUpperCase() + section.slice(1)}
                 </button>
               ))}
             </div>
+            <RevealControls
+              state={state}
+              busy={busy}
+              onStep={(step) =>
+                void present(
+                  state.presentationSection || "join",
+                  state.presentationPage || 0,
+                  step,
+                )
+              }
+            />
             {presentationPage(state).pages > 1 && (
               <div className="row" aria-label="Presentation pages">
                 <button
                   className="button secondary"
                   disabled={busy || presentationPage(state).page === 0}
                   onClick={() =>
-                    void task(async () => {
-                      await api("tasting_present", {
-                        id,
-                        section: state.presentationSection || "join",
-                        page: presentationPage(state).page - 1,
-                      });
-                    })
+                    void present(
+                      state.presentationSection || "join",
+                      presentationPage(state).page - 1,
+                    )
                   }
                 >
                   Previous page
@@ -210,13 +221,10 @@ function Dashboard({ id }: { id: string }) {
                       presentationPage(state).pages - 1
                   }
                   onClick={() =>
-                    void task(async () => {
-                      await api("tasting_present", {
-                        id,
-                        section: state.presentationSection || "join",
-                        page: presentationPage(state).page + 1,
-                      });
-                    })
+                    void present(
+                      state.presentationSection || "join",
+                      presentationPage(state).page + 1,
+                    )
                   }
                 >
                   Next page
@@ -224,6 +232,12 @@ function Dashboard({ id }: { id: string }) {
               </div>
             )}
             <div className="tasting-host-actions">
+              {state.hostConfig && (
+                <TastingPrintCards
+                  config={state.hostConfig}
+                  title={state.title}
+                />
+              )}
               {state.status === "draft" && (
                 <button
                   className="button primary"

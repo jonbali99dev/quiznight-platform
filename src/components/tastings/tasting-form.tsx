@@ -29,6 +29,7 @@ import {
   type TastingQuestion,
 } from "@/lib/tasting-questions";
 import { RatingsProvider, RatingControls, useRatings } from "./tasting-ratings";
+import { SampleIdentity } from "./sample-identity";
 export function TastingClock({
   deadline,
   serverTime,
@@ -626,8 +627,7 @@ function TastingAnswers({
                 )}
                 <RatingControls id={sample.id} label={sample.label} />
                 <h2>
-                  <span aria-hidden="true">{sample.label}</span>Sample{" "}
-                  {sample.label}
+                  <SampleIdentity label={sample.label} config={config} />
                 </h2>
                 {config.mode === "match" ? (
                   <>

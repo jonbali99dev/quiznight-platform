@@ -1,7 +1,7 @@
 "use client";
 import type { TastingState } from "@/lib/tasting";
 import { eventTheme, eventThemeProps } from "@/lib/event-themes";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   presentationPage,
@@ -14,6 +14,10 @@ import { Brand, Notice } from "../ui";
 import { TastingResultsView, submissionDuration } from "./tasting-results";
 import { TastingClock } from "./tasting-form";
 import { PartnerLogos } from "./partner-logos";
+import {
+  revealProgress,
+  tastingPresentation,
+} from "@/lib/tasting-presentation";
 export function TastingDisplay({ id }: { id: string }) {
   const [token, setToken] = useState<string | null>(null);
   useEffect(
@@ -71,6 +75,8 @@ export function TastingStage({
   const paging = state
     ? presentationPage(state, section)
     : { page: 0, pages: 1 };
+  const settings = tastingPresentation(state.config);
+  const reveal = revealProgress(state, section);
   return (
     <section className="tasting-stage" aria-label="Tasting presentation">
       <header className="tasting-stage-header">
@@ -87,12 +93,21 @@ export function TastingStage({
           ["coffees", "favourites", "standings"].includes(section) ? (
           <>
             {section === "standings" ? (
-              <div className="slide-frame tasting-standings-frame">
+              <div
+                className="slide-frame tasting-standings-frame"
+                style={
+                  {
+                    "--standing-count": Math.max(
+                      1,
+                      Math.min(settings.standingsLimit, state.standings.length),
+                    ),
+                  } as CSSProperties
+                }
+              >
                 <Standings
-                  standings={state.standings.slice(
-                    paging.page * 10,
-                    (paging.page + 1) * 10,
-                  )}
+                  standings={state.standings.slice(0, settings.standingsLimit)}
+                  limit={settings.standingsLimit}
+                  visibleIds={reveal.enabled ? reveal.visible : undefined}
                   revealed
                   palette={eventTheme(state.config.eventTheme).palette}
                   role="display"
@@ -108,6 +123,8 @@ export function TastingStage({
               state.summary && (
                 <TastingResultsView
                   summary={state.summary}
+                  config={state.config}
+                  visibleIds={reveal.enabled ? reveal.visible : undefined}
                   compact
                   page={paging.page}
                   pageSize={

@@ -6,6 +6,7 @@ import type { TastingState } from "@/lib/tasting";
 
 type RatingContext = {
   enabled: boolean;
+  negativeEnabled: boolean;
   ratings: Record<string, number>;
   change: (id: string, delta: number) => void;
   locked: boolean;
@@ -41,11 +42,15 @@ export function RatingControls({ id, label }: { id: string; label: string }) {
       <strong aria-live="polite">{value > 0 ? `+${value}` : value}</strong>
       <button
         type="button"
-        aria-label={`Downvote sample ${label}`}
+        aria-label={
+          context.negativeEnabled
+            ? `Downvote sample ${label}`
+            : `Remove favourite point from sample ${label}`
+        }
         disabled={
           context.locked ||
           !context.ready ||
-          value <= -3 ||
+          value <= (context.negativeEnabled ? -3 : 0) ||
           (value <= 0 && totals.negative >= 6)
         }
         onClick={() => context.change(id, -1)}
@@ -91,7 +96,7 @@ export function RatingsProvider({
                   state.config.samples.some((s) => s.id === id) &&
                   typeof v === "number" &&
                   Number.isInteger(v) &&
-                  v >= -3 &&
+                  v >= (state.config.negativeRatings === false ? 0 : -3) &&
                   v <= 3,
               ),
             ) as Record<string, number>)
@@ -102,7 +107,13 @@ export function RatingsProvider({
       setRatings({});
     }
     setReady(true);
-  }, [key, state.id, state.entry?.id, state.config.samples]);
+  }, [
+    key,
+    state.id,
+    state.entry?.id,
+    state.config.samples,
+    state.config.negativeRatings,
+  ]);
   useEffect(() => {
     if (ready)
       try {
@@ -127,6 +138,7 @@ export function RatingsProvider({
     <RatingsContext.Provider
       value={{
         enabled: Boolean(state.config.ratings),
+        negativeEnabled: state.config.negativeRatings !== false,
         ratings: state.config.ratings ? actual : {},
         ready,
         locked,
@@ -135,7 +147,10 @@ export function RatingsProvider({
           if (locked || !ready || !state.config.ratings) return;
           const next = {
             ...ratings,
-            [id]: Math.max(-3, Math.min(3, (ratings[id] || 0) + delta)),
+            [id]: Math.max(
+              state.config.negativeRatings === false ? 0 : -3,
+              Math.min(3, (ratings[id] || 0) + delta),
+            ),
           };
           const used = ratingTotals(next);
           if (used.positive > 6 || used.negative > 6) return;

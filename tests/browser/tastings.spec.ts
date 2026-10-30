@@ -619,6 +619,7 @@ test("builder enables country and continent independently and saves per-coffee t
     return r.fulfill({ json: current });
   });
   await page.goto("/tastings/new?mode=identify");
+  await page.locator("summary").filter({ hasText: "Coffee questions" }).click();
   await page.getByLabel("Origin country", { exact: true }).check();
   await page.getByLabel("Origin continent", { exact: true }).check();
   await page.getByLabel("Altitude", { exact: true }).check();
@@ -951,6 +952,16 @@ test("tasting presentation orders stacked accuracy and net favourites with share
   const current = state();
   current.status = "revealed";
   current.config.eventTheme = "halloween";
+  current.config.sampleIconSet = "none";
+  current.config.presentation = {
+    intro: "",
+    showJoin: true,
+    showProgress: true,
+    showCoffees: true,
+    showFavourites: true,
+    showStandings: true,
+    favouriteLimit: 4,
+  };
   current.config.ratings = true;
   current.presentationSection = "coffees";
   current.summary = {
@@ -1453,11 +1464,16 @@ test("fixed projector fits twelve to twenty coffees and pages cards and standing
   }));
   current.presentationPage = 2;
   await page.reload();
-  await expect(page.locator(".standings > div")).toHaveCount(5);
+  await expect(page.locator(".standings > div")).toHaveCount(15);
   await expect(
-    page.getByRole("listitem", { name: /^25\. Person 25,/ }),
+    page.getByRole("listitem", { name: /^15\. Person 15,/ }),
   ).toBeVisible();
-  await expect(page.getByText("Page 3 / 3", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("listitem", { name: /^16\. Person 16,/ }),
+  ).toHaveCount(0);
+  current.config.presentation.standingsLimit = 25;
+  await page.reload();
+  await expect(page.locator(".standings > div")).toHaveCount(25);
 });
 
 test("identification personal notes are one line, private and switchable", async ({
@@ -1536,7 +1552,7 @@ test("host page controls update the revealed projector through compact polling",
       commands.push(payload);
       current.presentationSection = payload.section;
       current.presentationPage = payload.page || 0;
-      current.revision++;
+      current.presentationStep = payload.step || 0;
       return r.fulfill({ json: { ok: true } });
     }
     if (action === "tasting_pulse") {
@@ -1548,6 +1564,9 @@ test("host page controls update the revealed projector through compact polling",
           entryCount: current.entryCount,
           submittedCount: current.submittedCount,
           submitted: false,
+          presentationSection: current.presentationSection,
+          presentationPage: current.presentationPage,
+          presentationStep: current.presentationStep,
         },
       });
     }
@@ -1564,7 +1583,9 @@ test("host page controls update the revealed projector through compact polling",
   await expect(
     display.locator(".coffee-reveal-grid .coffee-letter-tile"),
   ).toHaveText(["5", "6"], { timeout: 8000 });
-  expect(commands).toEqual([{ id: current.id, section: "coffees", page: 1 }]);
+  expect(commands).toEqual([
+    { id: current.id, section: "coffees", page: 1, step: 0 },
+  ]);
   expect(pulses).toBeGreaterThan(0);
   await display.close();
 });
@@ -1843,10 +1864,7 @@ test("creator previews presentation pages and a full themed mobile viewport with
     path: "test-results/tasting-presentation-preview.png",
   });
   await preview.getByRole("button", { name: "Standings", exact: true }).click();
-  await expect(
-    preview.getByText("Page 1 / 2", { exact: true }).first(),
-  ).toBeVisible();
-  await preview.getByRole("button", { name: "Next page", exact: true }).click();
+  await expect(preview.getByRole("listitem")).toHaveCount(15);
   await expect(
     preview.getByRole("listitem", { name: /^12\. Participant 12,/ }),
   ).toBeVisible();
@@ -2054,6 +2072,10 @@ test("host SVG upload is re-encoded once and reused in both previews", async ({
   );
   await page.goto("/tastings/new?mode=match");
   await page
+    .locator("summary")
+    .filter({ hasText: "Presentation & reveals" })
+    .click();
+  await page
     .getByRole("button", { name: "Add host or sponsor logo", exact: true })
     .click();
   await page.locator('.partner-logo-setting input[type="file"]').setInputFiles({
@@ -2093,7 +2115,11 @@ test("favourite medals have their own space and decrease in size", async ({
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/tastings/new?mode=identify");
   await page
-    .getByRole("checkbox", { name: "Coffee upvotes / downvotes", exact: true })
+    .locator("summary")
+    .filter({ hasText: "Coffee favourites" })
+    .click();
+  await page
+    .getByRole("checkbox", { name: "Enable coffee ratings", exact: true })
     .check();
   await page
     .getByRole("button", { name: "Preview presentation", exact: true })
@@ -2156,4 +2182,294 @@ test("fresh anonymous tasting join does not invoke host protection", async ({
   await expect(
     page.locator('iframe[src*="challenges.cloudflare.com"]'),
   ).toHaveCount(0);
+});
+
+test("event-day settings share sample icons across phone, projector and printable labels with controlled reveals", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const c = newTastingConfig("identify");
+  c.eventTheme = "halloween";
+  c.negativeRatings = false;
+  c.ratings = true;
+  c.participantIcons = true;
+  c.coffees = Array.from({ length: 20 }, (_, i) => ({
+    ...c.coffees[i % 3],
+    id: crypto.randomUUID(),
+    name: `Donated coffee ${i + 1}`,
+    roaster: `Roaster ${i + 1}`,
+  }));
+  c.samples = c.coffees.map((coffee, i) => ({
+    id: crypto.randomUUID(),
+    label: String(i + 1),
+    coffeeId: coffee.id,
+  }));
+  c.presentation = {
+    intro: "",
+    showJoin: true,
+    showProgress: true,
+    showCoffees: true,
+    showFavourites: true,
+    showStandings: true,
+    manualReveal: true,
+    favouriteLimit: 3,
+    standingsLimit: 15,
+    individualReveals: 3,
+    showDislikes: false,
+  };
+  await page.addInitScript(
+    ({ config }) =>
+      localStorage.setItem(
+        "tasting-new-setup",
+        JSON.stringify({
+          config,
+          title: "Halloween rehearsal",
+          id: crypto.randomUUID(),
+        }),
+      ),
+    { config: c },
+  );
+  await page.goto("/tastings/new?mode=identify");
+  await page
+    .getByRole("button", { name: "Preview presentation", exact: true })
+    .click();
+  let preview = page.getByRole("dialog", { name: "Presentation preview" });
+  await preview
+    .getByRole("button", { name: "Coffee reveals", exact: true })
+    .click();
+  await expect(preview.locator(".coffee-result-placeholder")).toHaveCount(20);
+  await expect(
+    preview.getByText("Roaster 1 · Donated coffee 1", { exact: true }),
+  ).toHaveCount(0);
+  await preview
+    .getByRole("button", { name: "Reveal next", exact: true })
+    .click();
+  await expect(preview.locator(".coffee-result-card")).toHaveCount(1);
+  await expect(preview.locator(".coffee-letter-tile img")).toHaveAttribute(
+    "src",
+    "/icons/halloween/pumpkin-scary.svg",
+  );
+  await preview
+    .getByRole("button", { name: "Reveal all", exact: true })
+    .click();
+  await expect(preview.locator(".coffee-result-card")).toHaveCount(20);
+  const stage = preview.locator(".tasting-stage");
+  const bounds = await stage.boundingBox();
+  for (const card of await preview.locator(".coffee-result-card").all()) {
+    const box = await card.boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(
+      bounds!.y + bounds!.height,
+    );
+    expect(
+      await card.evaluate((node) => node.scrollHeight <= node.clientHeight + 2),
+    ).toBe(true);
+  }
+  await page.screenshot({ path: "test-results/event-day-twenty-cards.png" });
+  await preview
+    .getByRole("button", { name: "Favourites", exact: true })
+    .click();
+  await expect(preview.locator(".favourite-grid > article")).toHaveCount(3);
+  await preview
+    .getByRole("button", { name: "Reveal all", exact: true })
+    .click();
+  await expect(preview.getByText(/disliked/)).toHaveCount(0);
+  await preview.getByRole("button", { name: "Standings", exact: true }).click();
+  await expect(preview.getByRole("listitem")).toHaveCount(15);
+  await expect(
+    preview.getByRole("listitem", { name: /^1\. Participant 1,/ }),
+  ).toHaveCount(0);
+  await preview
+    .getByRole("button", { name: "Reveal next", exact: true })
+    .click();
+  await expect(
+    preview.getByRole("listitem", { name: /^3\. Participant 3,/ }),
+  ).toBeVisible();
+  await preview
+    .getByRole("button", { name: "Reveal all", exact: true })
+    .click();
+  await expect(
+    preview.getByRole("listitem", { name: /^1\. Participant 1,/ }),
+  ).toBeVisible();
+  await expect(preview.locator(".score-value").first()).toHaveText("2,000");
+  await expect
+    .poll(() =>
+      preview
+        .locator(".standings > div")
+        .first()
+        .evaluate((node) =>
+          node
+            .getAnimations()
+            .every((animation) => animation.playState === "finished"),
+        ),
+    )
+    .toBe(true);
+  await page.screenshot({
+    path: "test-results/event-day-fifteen-standings.png",
+  });
+  await preview.getByRole("button", { name: "Close", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Print sample cards", exact: true })
+    .click();
+  const print = page.getByRole("dialog", {
+    name: "Print sample cards",
+    exact: true,
+  });
+  await expect(print.locator(".tasting-print-card")).toHaveCount(20);
+  await expect(
+    print.locator(".tasting-print-card").first().locator("img"),
+  ).toHaveAttribute("src", "/icons/halloween/pumpkin-scary.svg");
+  await expect(
+    print
+      .locator(".tasting-print-sheet")
+      .getByText("Donated coffee 1", { exact: true }),
+  ).toHaveCount(0);
+  await print.getByLabel("Width (mm)", { exact: true }).fill("80");
+  await print
+    .getByRole("combobox", { name: "Card contents", exact: true })
+    .selectOption("reveals");
+  await expect(
+    print.getByRole("heading", { name: "Donated coffee 1", exact: true }),
+  ).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(
+    print.getByRole("button", { name: "Print / save PDF", exact: true }),
+  ).toBeHidden();
+  await expect(print.locator(".tasting-print-card").first()).toBeVisible();
+  const printWidth = await print
+    .locator(".tasting-print-card")
+    .first()
+    .evaluate((node) => node.getBoundingClientRect().width);
+  expect(printWidth).toBeCloseTo((80 * 96) / 25.4, 0);
+  await page.pdf({
+    path: "test-results/event-day-reveal-cards.pdf",
+    printBackground: true,
+    preferCSSPageSize: true,
+  });
+  await page.emulateMedia({ media: "screen" });
+  await print.getByRole("button", { name: "Close", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Preview phone", exact: true })
+    .click();
+  const phone = page.frameLocator(".tasting-phone-frame");
+  await expect(
+    phone.locator(".sample-identity-tile img").first(),
+  ).toHaveAttribute("src", "/icons/halloween/pumpkin-scary.svg");
+  await expect(phone.getByRole("button", { name: /Downvote/ })).toHaveCount(0);
+});
+
+test("participant character selection is optional and piggybacks on registration", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await identity(page, "player", false);
+  const current = state("identify");
+  current.config.participantIcons = true;
+  let registration: any;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "tasting_join") registration = payload;
+    return r.fulfill({
+      json:
+        action === "tasting_info"
+          ? { ...current, participantIcons: true }
+          : current,
+    });
+  });
+  await page.goto("/join?code=T12345");
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Pat");
+  await page
+    .getByRole("textbox", { name: "Email", exact: true })
+    .fill("pat@example.test");
+  await page.getByRole("button", { name: "bat", exact: true }).click();
+  const grid = page.locator(".tasting-icon-picker");
+  expect(
+    await grid.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+  ).toBe(true);
+  await page.getByRole("button", { name: "Join tasting", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Sample A", exact: true }),
+  ).toBeVisible();
+  expect(registration.avatar).toBe("halloween-03");
+});
+
+test("host reveal position survives projector refresh without full form reads on each click", async ({
+  page,
+  context,
+}) => {
+  await context.addInitScript(
+    ({ h, d }) => {
+      localStorage.setItem("slurpsup-host", JSON.stringify(h));
+      localStorage.setItem("slurpsup-display", JSON.stringify(d));
+    },
+    { h: auth(host), d: auth(player) },
+  );
+  const current = state("identify");
+  current.owner = true;
+  current.status = "revealed";
+  current.presentationSection = "coffees";
+  current.presentationStep = 0;
+  current.config.presentation = {
+    intro: "",
+    showJoin: true,
+    showProgress: true,
+    showCoffees: true,
+    showFavourites: true,
+    showStandings: true,
+    manualReveal: true,
+  };
+  current.summary = {
+    submitted: 1,
+    samples: current.config.samples.map((s, i) => ({
+      ...s,
+      coffee: current.hostConfig!.coffees[i],
+      attributes: [],
+      correct: 1,
+      total: 1,
+      positive: 0,
+      negative: 0,
+      net: 0,
+    })),
+  };
+  let fullReads = 0;
+  await context.route("**/auth/v1/user", (r) => r.fulfill({ json: host }));
+  await context.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "tasting_present") {
+      current.presentationSection = payload.section;
+      current.presentationPage = payload.page;
+      current.presentationStep = payload.step;
+      return r.fulfill({ json: { ok: true } });
+    }
+    if (action === "tasting_pulse")
+      return r.fulfill({
+        json: {
+          id: current.id,
+          status: current.status,
+          revision: current.revision,
+          submitted: false,
+          entryCount: 1,
+          submittedCount: 0,
+          presentationSection: current.presentationSection,
+          presentationPage: current.presentationPage,
+          presentationStep: current.presentationStep,
+        },
+      });
+    if (action === "tasting_state") fullReads++;
+    return r.fulfill({ json: current });
+  });
+  await page.goto(`/tastings/${current.id}`);
+  const display = await context.newPage();
+  await display.goto(`/tastings/${current.id}/display?token=preview`);
+  await expect(display.locator(".coffee-result-placeholder")).toHaveCount(3);
+  const baselineReads = fullReads;
+  await page.getByRole("button", { name: "Reveal next", exact: true }).click();
+  await expect(display.locator(".coffee-result-card")).toHaveCount(1);
+  expect(fullReads).toBe(baselineReads);
+  await display.reload();
+  await expect(display.locator(".coffee-result-card")).toHaveCount(1);
+  expect(fullReads).toBe(baselineReads + 1);
+  await page.getByRole("button", { name: "Reveal all", exact: true }).click();
+  await expect(display.locator(".coffee-result-card")).toHaveCount(3);
+  expect(fullReads).toBe(baselineReads + 1);
+  await display.close();
 });
