@@ -670,6 +670,7 @@ export function TastingSettings({
                           type="number"
                           min={0}
                           max={1000}
+                          disabled={!q.enabled}
                           value={q.points}
                           onChange={(e) =>
                             changeQuestion(q.id, {
@@ -682,6 +683,7 @@ export function TastingSettings({
                       <div className="question-setting-actions">
                         <button
                           className="button secondary"
+                          disabled={!q.enabled}
                           onClick={() => setEditing(q.id)}
                         >
                           Options & answers
@@ -758,73 +760,70 @@ export function TastingSettings({
           )}
         </details>
         <details className="tasting-panel settings-group">
-          <summary className="settings-switch-heading">
-            <span>Coffee favourites</span>
+          <summary>Coffee favourites</summary>
+          <label className="inline-check feature-switch">
             <input
               type="checkbox"
               aria-label="Enable coffee ratings"
               checked={config.ratings || false}
               onChange={(e) => patch({ ratings: e.target.checked })}
-              onClick={(e) => e.stopPropagation()}
             />
-          </summary>
-          {config.ratings && (
-            <>
-              <label className="inline-check">
-                <input
-                  type="checkbox"
-                  checked={config.negativeRatings !== false}
-                  onChange={(e) => patch({ negativeRatings: e.target.checked })}
-                />
-                Allow dislikes
-              </label>
-              <label className="inline-check">
-                <input
-                  type="checkbox"
-                  checked={
-                    presentation.showDislikes ??
-                    config.negativeRatings !== false
-                  }
-                  onChange={(e) =>
-                    patch({
-                      presentation: {
-                        ...presentation,
-                        showDislikes: e.target.checked,
-                      },
-                    })
-                  }
-                />
-                Show dislike totals in results
-              </label>
-              <p className="small muted">
-                6 positive
-                {config.negativeRatings !== false ? " and 6 negative" : ""}{" "}
-                points per participant. Up to 3 per sample. Ratings don’t change
-                quiz scores.
-              </p>
-            </>
-          )}
-          <label>
-            Favourite coffees to display
-            <input
-              type="number"
-              min={1}
-              max={30}
-              value={presentation.favouriteLimit ?? 3}
-              onChange={(e) =>
-                patch({
-                  presentation: {
-                    ...presentation,
-                    favouriteLimit: Number(e.target.value),
-                  },
-                })
-              }
-            />
+            Enable coffee ratings
           </label>
+          <fieldset className="feature-controls" disabled={!config.ratings}>
+            <label className="inline-check">
+              <input
+                type="checkbox"
+                checked={config.negativeRatings !== false}
+                onChange={(e) => patch({ negativeRatings: e.target.checked })}
+              />
+              Allow dislikes
+            </label>
+            <label className="inline-check">
+              <input
+                type="checkbox"
+                checked={
+                  presentation.showDislikes ?? config.negativeRatings !== false
+                }
+                onChange={(e) =>
+                  patch({
+                    presentation: {
+                      ...presentation,
+                      showDislikes: e.target.checked,
+                    },
+                  })
+                }
+              />
+              Show dislike totals in results
+            </label>
+            <p className="small muted">
+              6 positive
+              {config.negativeRatings !== false ? " and 6 negative" : ""} points
+              per participant. Up to 3 per sample. Ratings don’t change quiz
+              scores.
+            </p>
+            <label>
+              Favourite coffees to display
+              <input
+                type="number"
+                min={1}
+                max={30}
+                value={presentation.favouriteLimit ?? 3}
+                onChange={(e) =>
+                  patch({
+                    presentation: {
+                      ...presentation,
+                      favouriteLimit: Number(e.target.value),
+                    },
+                  })
+                }
+              />
+            </label>
+          </fieldset>
         </details>
         <details className="tasting-panel settings-group">
-          <summary className="settings-switch-heading">
-            <span>Presentation & reveals</span>
+          <summary>Presentation & reveals</summary>
+          <label className="inline-check feature-switch">
             <input
               type="checkbox"
               aria-label="Presenter-controlled reveals"
@@ -837,27 +836,13 @@ export function TastingSettings({
                   },
                 })
               }
-              onClick={(e) => e.stopPropagation()}
             />
-          </summary>
-          <label>
-            Contestants to display
-            <input
-              type="number"
-              min={1}
-              max={50}
-              value={presentation.standingsLimit ?? 15}
-              onChange={(e) =>
-                patch({
-                  presentation: {
-                    ...presentation,
-                    standingsLimit: Number(e.target.value),
-                  },
-                })
-              }
-            />
+            Presenter-controlled reveals
           </label>
-          {presentation.manualReveal && (
+          <fieldset
+            className="feature-controls"
+            disabled={!presentation.manualReveal}
+          >
             <label>
               Top places to reveal individually
               <input
@@ -879,7 +864,24 @@ export function TastingSettings({
                 together, counting down to first.
               </small>
             </label>
-          )}
+          </fieldset>
+          <label>
+            Contestants to display
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={presentation.standingsLimit ?? 15}
+              onChange={(e) =>
+                patch({
+                  presentation: {
+                    ...presentation,
+                    standingsLimit: Number(e.target.value),
+                  },
+                })
+              }
+            />
+          </label>
           <p className="small muted">
             Host and sponsor logos appear on the projector and participant
             answer page. Upload an image or use a public HTTPS image link.

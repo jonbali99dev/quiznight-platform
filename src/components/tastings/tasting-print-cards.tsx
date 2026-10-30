@@ -1,8 +1,8 @@
 "use client";
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { TastingConfig } from "@/lib/tasting";
-import { coffeeCountries, fermentationLabels } from "@/lib/tasting-questions";
-import { eventTheme } from "@/lib/event-themes";
+import { coffeeCountries } from "@/lib/tasting-questions";
+import { eventTheme, eventThemeProps } from "@/lib/event-themes";
 import { Modal } from "../ui";
 import { SampleIdentity } from "./sample-identity";
 
@@ -15,9 +15,40 @@ export function TastingPrintCards({
 }) {
   const [open, setOpen] = useState(false),
     [kind, setKind] = useState("labels"),
-    [size, setSize] = useState(85),
-    [height, setHeight] = useState(75),
+    [size, setSize] = useState(90),
     [accent, setAccent] = useState(true);
+  const sheet = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState<string[]>([]);
+  const themeId = accent ? config.eventTheme || "standard" : "standard";
+  const theme = eventTheme(themeId);
+  const identityConfig = {
+    ...config,
+    eventTheme: themeId,
+    sampleIconSet:
+      config.sampleIconSet ??
+      (config.eventTheme === "halloween" ? "halloween" : "none"),
+  } as TastingConfig;
+  useEffect(() => {
+    if (!open || !sheet.current) return;
+    const node = sheet.current;
+    let active = true;
+    const measure = () => {
+      if (!active) return;
+      setOverflow(
+        Array.from(node.querySelectorAll<HTMLElement>(".tasting-print-card"))
+          .filter((card) => card.scrollHeight > card.clientHeight + 1)
+          .map((card) => card.dataset.sample || ""),
+      );
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    void document.fonts.ready.then(measure);
+    measure();
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [open, kind, size, accent, config, title]);
   return (
     <>
       <button
@@ -42,25 +73,11 @@ export function TastingPrintCards({
                 Width (mm)
                 <input
                   type="number"
-                  min={45}
-                  max={180}
+                  min={75}
+                  max={135}
                   value={size}
                   onChange={(e) =>
-                    setSize(Math.max(45, Math.min(180, Number(e.target.value))))
-                  }
-                />
-              </label>
-              <label>
-                Minimum height (mm)
-                <input
-                  type="number"
-                  min={40}
-                  max={250}
-                  value={height}
-                  onChange={(e) =>
-                    setHeight(
-                      Math.max(40, Math.min(250, Number(e.target.value))),
-                    )
+                    setSize(Math.max(75, Math.min(135, Number(e.target.value))))
                   }
                 />
               </label>
@@ -71,26 +88,48 @@ export function TastingPrintCards({
                 checked={accent}
                 onChange={(e) => setAccent(e.target.checked)}
               />
-              Use event accent colour
+              Use event theme
             </label>
             <p className="small muted">
-              Print at 100% scale. Reveal cards include entered coffee details;
-              keep these separate from blind labels.
+              Fixed 3:4 portrait cards · {size} × {Math.round((size * 4) / 3)}{" "}
+              mm. Print at 100% scale. Enable background graphics for themed
+              cards. Keep reveal cards separate from blind labels.
             </p>
-            <button className="button primary" onClick={() => window.print()}>
+            {overflow.length > 0 && (
+              <p role="alert">
+                Too much text on sample {overflow.join(", ")}. Shorten its
+                details before printing; text will not be cut off automatically.
+              </p>
+            )}
+            <button
+              className="button primary"
+              disabled={overflow.length > 0}
+              onClick={() => window.print()}
+            >
               Print / save PDF
             </button>
           </div>
           <div
             className="tasting-print-sheet"
+            ref={sheet}
             aria-label="Printable sample cards"
+            {...eventThemeProps(themeId)}
             style={
               {
                 "--print-width": `${size}mm`,
-                "--print-height": `${height}mm`,
-                "--print-accent": accent
-                  ? eventTheme(config.eventTheme).palette[0]
-                  : "#333333",
+                ...Object.fromEntries(
+                  Object.entries(theme.tokens).map(([key, value]) => [
+                    `--${key}`,
+                    value,
+                  ]),
+                ),
+                "--print-height": `${(size * 4) / 3}mm`,
+                "--print-unit": `${size / 90}mm`,
+                "--print-accent": accent ? theme.palette[0] : "#333333",
+                "--event-heading-font": theme.headingFont || "Lato",
+                "--sample-icon-filter": theme.dark
+                  ? "brightness(0) invert(1)"
+                  : "none",
               } as CSSProperties
             }
           >
@@ -103,33 +142,37 @@ export function TastingPrintCards({
                 <article
                   className={`tasting-print-card ${kind}`}
                   key={sample.id}
+                  data-sample={sample.label}
                 >
-                  <h2>
-                    <SampleIdentity label={sample.label} config={config} />
-                  </h2>
+                  <header className="print-card-heading">
+                    <h2 aria-label={`Sample ${sample.label}`}>
+                      <SampleIdentity
+                        label={sample.label}
+                        config={identityConfig}
+                        tileOnly
+                      />
+                    </h2>
+                    {kind === "reveals" && (
+                      <h3>{coffee.roaster || "Coffee reveal"}</h3>
+                    )}
+                  </header>
                   {kind === "reveals" && (
                     <div>
-                      <h3>{coffee.roaster}</h3>
-                      <h4>{coffee.name}</h4>
                       <dl>
                         {Object.entries({
-                          Origin: coffee.origin,
-                          Country:
+                          Producer: coffee.name,
+                          Origin: [
+                            coffee.origin,
                             coffeeCountries.find(
                               (country) => country.id === coffee.country,
                             )?.name || coffee.country,
-                          Continent: coffee.continent,
-                          Processing:
+                          ]
+                            .filter(Boolean)
+                            .join(" · "),
+                          Process:
                             coffee.processingDescription || coffee.process,
-                          Fermentation: fermentationLabels[coffee.fermentation],
                           Varietal: coffee.varietal,
                           Altitude: `${coffee.altitude.toLocaleString()} m`,
-                          Decaf:
-                            coffee.decaf === undefined
-                              ? ""
-                              : coffee.decaf
-                                ? "Yes"
-                                : "No",
                           "Tasting notes": coffee.notes,
                         })
                           .filter(([, value]) => value)

@@ -4,6 +4,7 @@ import type {
   TastingStanding,
 } from "@/lib/tasting";
 import type { CSSProperties } from "react";
+import { eventTheme } from "@/lib/event-themes";
 import { Heart, HeartCrack } from "lucide-react";
 import { orderedSamples, rankedCoffees } from "@/lib/tasting-results";
 import { tastingPresentation } from "@/lib/tasting-presentation";
@@ -64,6 +65,7 @@ function CoffeeCard({
   return (
     <article
       className={`tasting-panel coffee-result-card ${className}`}
+      data-rank={rank}
       style={{
         ...style,
       }}
@@ -71,7 +73,12 @@ function CoffeeCard({
       <header>
         <span
           className="coffee-letter-tile"
-          style={{ background: sample.coffee.color || "#cdc5e4" }}
+          style={{
+            background: eventTheme(config?.eventTheme).dark
+              ? "var(--sample-tile)"
+              : sample.coffee.color || "#cdc5e4",
+            color: "var(--sample-ink, #17131e)",
+          }}
           aria-label={`Sample ${sample.label}`}
         >
           <SampleIdentity label={sample.label} config={config} tileOnly />
@@ -159,7 +166,7 @@ export function TastingResultsView({
   const worst = Math.max(1, ...samples.map((s) => -s.net));
   return (
     <div
-      className={`coffee-results ${compact ? "projector-results" : ""}`}
+      className={`coffee-results ${compact ? "projector-results" : ""} ${section === "favourites" && visibleCount <= 3 ? "favourite-podium" : ""}`}
       style={gridStyle}
     >
       {section !== "favourites" && (
@@ -251,6 +258,7 @@ export function TastingResultsView({
                   <article
                     className="coffee-result-placeholder"
                     key={sample.id}
+                    data-rank={rank}
                     aria-label={`Place ${rank} awaiting reveal`}
                   >
                     <b>{rank}</b>

@@ -30,6 +30,7 @@ export function eventThemeProps(id?: string): {
         Object.entries(theme.tokens).map(([key, value]) => [`--${key}`, value]),
       ),
       colorScheme: theme.dark ? "dark" : "light",
+      "--sample-icon-filter": theme.dark ? "brightness(0) invert(1)" : "none",
       "--event-heading-font": theme.headingFont || "Lato",
       "--event-answer-decoration": theme.decorations.length
         ? `url("${theme.decorations[0].image}")`

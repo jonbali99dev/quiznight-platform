@@ -2184,6 +2184,146 @@ test("fresh anonymous tasting join does not invoke host protection", async ({
   ).toHaveCount(0);
 });
 
+test("feature switches keep dependent controls visible, disabled and preserved", async ({
+  page,
+}) => {
+  await page.goto("/tastings/new?mode=identify");
+  await page
+    .locator("summary")
+    .filter({ hasText: "Coffee favourites" })
+    .click();
+  const ratings = page.getByRole("checkbox", {
+    name: "Enable coffee ratings",
+    exact: true,
+  });
+  const limit = page.getByLabel("Favourite coffees to display", {
+    exact: true,
+  });
+  await expect(limit).toBeVisible();
+  await expect(limit).toBeDisabled();
+  await ratings.check();
+  await limit.fill("5");
+  await ratings.uncheck();
+  await expect(limit).toBeDisabled();
+  await ratings.check();
+  await expect(limit).toHaveValue("5");
+  await page
+    .locator("summary")
+    .filter({ hasText: "Presentation & reveals" })
+    .click();
+  const reveals = page.getByRole("checkbox", {
+    name: "Presenter-controlled reveals",
+    exact: true,
+  });
+  const places = page.getByLabel("Top places to reveal individually", {
+    exact: false,
+  });
+  await expect(places).toBeVisible();
+  await expect(places).toBeDisabled();
+  await expect(
+    page.getByLabel("Contestants to display", { exact: true }),
+  ).toBeEnabled();
+  await reveals.check();
+  await places.fill("2");
+  await reveals.uncheck();
+  await expect(places).toBeDisabled();
+  await reveals.check();
+  await expect(places).toHaveValue("2");
+});
+
+for (const theme of ["standard", "halloween"]) {
+  test(`${theme} favourite podium fits three staggered cards and print flags overflowing notes`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const config = newTastingConfig("identify");
+    config.eventTheme = theme;
+    config.ratings = true;
+    config.coffees.forEach((coffee, i) => {
+      coffee.roaster = `Independent coffee roaster ${i + 1}`;
+      coffee.name = "Producer name and farm lot";
+      coffee.origin = "Sidama, Ethiopia";
+      coffee.processingDescription =
+        "Extended natural fermentation, carefully dried on raised beds";
+      coffee.notes = "Stone fruit, jasmine and cocoa";
+      coffee.varietal = "Heirloom";
+    });
+    config.coffees[0].notes = "Long tasting notes ".repeat(50);
+    await page.addInitScript(
+      (config) =>
+        localStorage.setItem(
+          "tasting-new-setup",
+          JSON.stringify({
+            config,
+            title: "Coffee awards",
+            id: crypto.randomUUID(),
+          }),
+        ),
+      config,
+    );
+    await page.goto("/tastings/new?mode=identify");
+    await page
+      .getByRole("button", { name: "Preview presentation", exact: true })
+      .click();
+    const preview = page.getByRole("dialog", { name: "Presentation preview" });
+    await preview
+      .getByRole("button", { name: "Favourites", exact: true })
+      .click();
+    const stage = (await preview.locator(".tasting-stage").boundingBox())!;
+    const cards = await preview.locator(".favourite-grid > article").all();
+    expect(cards).toHaveLength(3);
+    const sizes = [];
+    for (const card of cards) {
+      const bounds = (await card.boundingBox())!;
+      sizes.push(bounds);
+      expect(bounds.y + bounds.height).toBeLessThan(stage.y + stage.height);
+      expect(bounds.height).toBeLessThan(stage.height * 0.6);
+      expect(
+        await card.evaluate(
+          (node) => node.scrollHeight <= node.clientHeight + 2,
+        ),
+      ).toBe(true);
+      for (const item of await card.locator("h3, p").all()) {
+        expect(
+          await item.evaluate(
+            (node) => node.scrollHeight <= node.clientHeight + 1,
+          ),
+        ).toBe(true);
+      }
+    }
+    expect(sizes[0].height).toBeGreaterThan(sizes[1].height);
+    expect(sizes[1].height).toBeGreaterThan(sizes[2].height);
+    expect(sizes[1].x - sizes[0].x - sizes[0].width).toBeGreaterThan(12);
+    await page.screenshot({
+      path: `test-results/${theme}-favourite-podium.png`,
+    });
+    await preview.getByRole("button", { name: "Close", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Print sample cards", exact: true })
+      .click();
+    const print = page.getByRole("dialog", {
+      name: "Print sample cards",
+      exact: true,
+    });
+    await print
+      .getByRole("combobox", { name: "Card contents", exact: true })
+      .selectOption("reveals");
+    await expect(print.getByRole("alert")).toContainText(
+      "Too much text on sample A",
+    );
+    await expect(
+      print.getByRole("button", { name: "Print / save PDF", exact: true }),
+    ).toBeDisabled();
+    await print
+      .getByRole("combobox", { name: "Card contents", exact: true })
+      .selectOption("labels");
+    await expect(print.getByRole("alert")).toHaveCount(0);
+    await expect(
+      print.getByRole("button", { name: "Print / save PDF", exact: true }),
+    ).toBeEnabled();
+  });
+}
+
 test("event-day settings share sample icons across phone, projector and printable labels with controlled reveals", async ({
   page,
 }) => {
@@ -2328,7 +2468,7 @@ test("event-day settings share sample icons across phone, projector and printabl
     .getByRole("combobox", { name: "Card contents", exact: true })
     .selectOption("reveals");
   await expect(
-    print.getByRole("heading", { name: "Donated coffee 1", exact: true }),
+    print.getByText("Donated coffee 1", { exact: true }),
   ).toBeVisible();
   await expect(
     print
@@ -2341,7 +2481,22 @@ test("event-day settings share sample icons across phone, projector and printabl
       .locator(".tasting-print-card")
       .first()
       .getByText("Africa", { exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
+  const firstCard = print.locator(".tasting-print-card").first();
+  const dimensions = await firstCard.boundingBox();
+  expect(dimensions!.height / dimensions!.width).toBeCloseTo(4 / 3, 2);
+  await expect(
+    print.getByRole("button", { name: "Print / save PDF", exact: true }),
+  ).toBeEnabled();
+  await expect(firstCard).toHaveCSS("background-color", "rgb(28, 27, 36)");
+  await expect(firstCard.locator("h2 img")).toHaveCSS(
+    "filter",
+    "brightness(0) invert(1)",
+  );
+  await print.getByLabel("Use event theme", { exact: true }).uncheck();
+  await expect(firstCard).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(firstCard.locator("h2 img")).toHaveCSS("filter", "none");
+  await print.getByLabel("Use event theme", { exact: true }).check();
   await page.emulateMedia({ media: "print" });
   await expect(
     print.getByRole("button", { name: "Print / save PDF", exact: true }),
