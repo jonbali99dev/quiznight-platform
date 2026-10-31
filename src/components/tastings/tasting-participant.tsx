@@ -96,7 +96,9 @@ export function TastingParticipant({ code }: { code: string }) {
       <section className="tasting-panel">
         <span className="eyebrow">TASTING · {code}</span>
         <h1>{info?.title || "Join a tasting"}</h1>
-        {info?.instructions && <p>{info.instructions}</p>}
+        {info?.instructions && (
+          <p className="tasting-instructions">{info.instructions}</p>
+        )}
         {error && <Notice>{error}</Notice>}
         {!ready ? (
           <p>Opening tasting…</p>

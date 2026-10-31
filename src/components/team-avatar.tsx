@@ -20,13 +20,14 @@ export function TeamAvatar({
 }) {
   if (avatar && /^halloween-(0[1-9]|[12][0-9]|30)$/.test(avatar))
     return (
-      <img
-        className="team-avatar halloween-avatar"
-        src={`/icons/halloween/${halloweenIcons[Number(avatar.slice(-2)) - 1]}.svg`}
-        alt={name ? `${name} avatar` : ""}
-        width={40}
-        height={40}
-      />
+      <span className="team-avatar halloween-avatar">
+        <img
+          src={`/icons/halloween/${halloweenIcons[Number(avatar.slice(-2)) - 1]}.svg`}
+          alt={name ? `${name} avatar` : ""}
+          width={40}
+          height={40}
+        />
+      </span>
     );
   if (avatar?.startsWith("team-media:"))
     return (

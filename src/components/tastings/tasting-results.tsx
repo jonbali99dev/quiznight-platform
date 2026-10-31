@@ -4,6 +4,7 @@ import type {
   TastingStanding,
 } from "@/lib/tasting";
 import type { CSSProperties } from "react";
+import { eventTheme } from "@/lib/event-themes";
 import { Heart, HeartCrack } from "lucide-react";
 import { orderedSamples, rankedCoffees } from "@/lib/tasting-results";
 import { tastingPresentation } from "@/lib/tasting-presentation";
@@ -64,6 +65,7 @@ function CoffeeCard({
   return (
     <article
       className={`tasting-panel coffee-result-card ${className}`}
+      data-rank={rank}
       style={{
         ...style,
       }}
@@ -71,7 +73,12 @@ function CoffeeCard({
       <header>
         <span
           className="coffee-letter-tile"
-          style={{ background: sample.coffee.color || "#cdc5e4" }}
+          style={{
+            background: eventTheme(config?.eventTheme).dark
+              ? "var(--sample-tile)"
+              : sample.coffee.color || "#cdc5e4",
+            color: "var(--sample-ink, #17131e)",
+          }}
           aria-label={`Sample ${sample.label}`}
         >
           <SampleIdentity label={sample.label} config={config} tileOnly />
@@ -159,7 +166,7 @@ export function TastingResultsView({
   const worst = Math.max(1, ...samples.map((s) => -s.net));
   return (
     <div
-      className={`coffee-results ${compact ? "projector-results" : ""}`}
+      className={`coffee-results ${compact ? "projector-results" : ""} ${section === "favourites" && visibleCount <= 3 ? "favourite-podium" : ""}`}
       style={gridStyle}
     >
       {section !== "favourites" && (
@@ -176,8 +183,23 @@ export function TastingResultsView({
             </span>
           </p>
           <div className="coffee-reveal-grid">
-            {samples.map((sample) =>
-              visibleIds && !visibleIds.has(sample.id) ? (
+            {samples.map((sample) => {
+              const shownDetails = [
+                sample.coffee.origin,
+                sample.coffee.processingDescription || sample.coffee.process,
+              ].map((value) => value?.trim().toLowerCase());
+              const answers = [
+                ...new Set(
+                  sample.attributes
+                    .map((a) => a.answer?.trim() || "")
+                    .filter(
+                      (answer) =>
+                        answer.length > 0 &&
+                        !shownDetails.includes(answer.toLowerCase()),
+                    ),
+                ),
+              ].join(" · ");
+              return visibleIds && !visibleIds.has(sample.id) ? (
                 <article
                   className="coffee-result-placeholder"
                   key={sample.id}
@@ -192,16 +214,12 @@ export function TastingResultsView({
                   config={config}
                   key={sample.id || sample.label}
                 >
-                  {compact && sample.attributes.length > 0 && (
+                  {compact && answers && (
                     <p
                       className="small coffee-attribute-answers"
-                      title={sample.attributes
-                        .map((a) => `${a.label}: ${a.answer || "—"}`)
-                        .join(" · ")}
+                      title={answers}
                     >
-                      {sample.attributes
-                        .map((a) => `${a.label}: ${a.answer || "—"}`)
-                        .join(" · ")}
+                      {answers}
                     </p>
                   )}
                   {!compact &&
@@ -236,8 +254,8 @@ export function TastingResultsView({
                     </div>
                   </div>
                 </CoffeeCard>
-              ),
-            )}
+              );
+            })}
           </div>
         </section>
       )}
@@ -251,6 +269,7 @@ export function TastingResultsView({
                   <article
                     className="coffee-result-placeholder"
                     key={sample.id}
+                    data-rank={rank}
                     aria-label={`Place ${rank} awaiting reveal`}
                   >
                     <b>{rank}</b>

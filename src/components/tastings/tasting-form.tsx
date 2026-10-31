@@ -688,6 +688,11 @@ function TastingAnswers({
                         ? fermentationLabels.advanced
                         : fermentationLabels.traditional}
                     </p>
+                    {reveal.coffee.processingDescription && (
+                      <p className="tasting-instructions">
+                        {reveal.coffee.processingDescription}
+                      </p>
+                    )}
                     {config.fields.origin !== "none" && (
                       <p>
                         {config.fields.origin === "continent"

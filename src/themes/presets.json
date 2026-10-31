@@ -13,7 +13,9 @@
       "lime": "#d5ed89",
       "on-accent": "#ffffff",
       "on-soft": "#272622",
-      "notice": "#fff0db"
+      "notice": "#fff0db",
+      "sample-tile": "#f8e8ce",
+      "sample-ink": "#17131e"
     },
     "palette": ["#6650d6", "#ed6978", "#229e92", "#dfab3a", "#477ac8"],
     "decorations": []
@@ -33,7 +35,9 @@
       "lime": "#b7e7a0",
       "on-accent": "#1b1020",
       "on-soft": "#fff3e6",
-      "notice": "#382b24"
+      "notice": "#382b24",
+      "sample-tile": "#382b46",
+      "sample-ink": "#ffffff"
     },
     "palette": ["#ffb45c", "#bd9aff", "#7edbb6", "#ff8fa9", "#96bdff"],
     "decorations": [
