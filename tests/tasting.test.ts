@@ -9,6 +9,111 @@ import {
   submissionWarnings,
 } from "../src/lib/tasting";
 describe("cupping contracts", () => {
+  it("uses coffee-specific match points with a default fallback and explicit zero", () => {
+    const c = newTastingConfig("match");
+    c.points.match = 4;
+    c.coffees[0].matchPoints = 9;
+    c.coffees[1].matchPoints = 0;
+    const answers = c.samples.map((s) => ({
+      sampleId: s.id,
+      coffeeId: s.coffeeId,
+    }));
+    expect(tastingScore(c, answers)).toBe(13);
+    expect(
+      tastingScore(c, [{ ...answers[0], coffeeId: c.coffees[2].id }]),
+    ).toBe(0);
+    expect(
+      publicTastingConfig(c).coffees.find(
+        (coffee) => coffee.id === c.coffees[0].id,
+      )?.matchPoints,
+    ).toBe(9);
+  });
+  it("awards option overrides only for correct answers and preserves base question points", () => {
+    const c = newTastingConfig();
+    c.questions = questionSet(c)
+      .filter((q) => q.kind === "process")
+      .map((q) => ({
+        ...q,
+        points: 3,
+        options: q.options.map((o) => ({
+          ...o,
+          ...(o.id === "washed"
+            ? { points: 7 }
+            : o.id === "honey"
+              ? { points: 0 }
+              : {}),
+        })),
+      }));
+    c.coffees[1].process = "honey";
+    c.coffees[2].process = "natural";
+    const answers = c.samples.map((s, i) => ({
+      sampleId: s.id,
+      responses: { process: c.coffees[i].process },
+    }));
+    expect(tastingScore(c, answers)).toBe(10);
+    expect(
+      tastingScore(c, [{ ...answers[1], responses: { process: "washed" } }]),
+    ).toBe(0);
+    c.questions[0].enabled = false;
+    expect(tastingScore(c, answers)).toBe(0);
+  });
+  it("uses option points for event questions once alongside coffee match overrides", () => {
+    const c = newTastingConfig("match");
+    c.coffees[0].matchPoints = 8;
+    c.questions = [
+      {
+        id: "bonus",
+        kind: "custom",
+        scope: "event",
+        label: "Bonus",
+        enabled: true,
+        points: 2,
+        input: "buttons",
+        options: [
+          { id: "yes", label: "Yes", points: 9 },
+          { id: "no", label: "No" },
+        ],
+      },
+    ];
+    c.eventAnswerKeys = { bonus: "yes" };
+    expect(
+      tastingScore(c, [
+        { sampleId: c.samples[0].id, coffeeId: c.coffees[0].id },
+        { sampleId: "event", responses: { bonus: "yes" } },
+      ]),
+    ).toBe(17);
+  });
+  it("rejects invalid override values while round-tripping valid zero overrides", () => {
+    for (const bad of [-1, 1.5, 1001, null, "5"]) {
+      const c = newTastingConfig();
+      const coffee = { ...c.coffees[0], matchPoints: bad };
+      expect(
+        tastingConfigSchema.safeParse({
+          ...c,
+          coffees: [coffee],
+          samples: [c.samples[0]],
+        }).success,
+      ).toBe(false);
+      const q = questionSet(c)[0];
+      expect(
+        tastingConfigSchema.safeParse({
+          ...c,
+          questions: [
+            {
+              ...q,
+              options: [
+                { ...q.options[0], points: bad },
+                ...q.options.slice(1),
+              ],
+            },
+          ],
+        }).success,
+      ).toBe(false);
+    }
+    const c = newTastingConfig();
+    c.coffees[0].matchPoints = 0;
+    expect(tastingConfigSchema.parse(c).coffees[0].matchPoints).toBe(0);
+  });
   it("assigns stable distinct pastels by reference-list position", () => {
     const config = publicTastingConfig(newTastingConfig("match"));
     const colors = config.coffees.map((coffee) =>
