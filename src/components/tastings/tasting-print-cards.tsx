@@ -112,6 +112,7 @@ export function TastingPrintCards({
                 "--print-height": "120mm",
                 "--print-unit": "1mm",
                 "--print-accent": accent ? theme.palette[0] : "#333333",
+                "--print-text": theme.dark ? "#ffffff" : theme.tokens.ink,
                 "--event-heading-font": theme.headingFont || "Lato",
                 "--sample-icon-filter": theme.dark
                   ? "brightness(0) invert(1)"
@@ -141,12 +142,13 @@ export function TastingPrintCards({
                     {kind === "reveals" && (
                       <h3>{coffee.roaster || "Coffee reveal"}</h3>
                     )}
+                    {kind === "labels" && <h3>Sample {sample.label}</h3>}
                   </header>
                   {kind === "reveals" && (
                     <div>
+                      <h4>{coffee.name}</h4>
                       <dl>
                         {Object.entries({
-                          Producer: coffee.name,
                           Origin: coffee.origin,
                           Process:
                             coffee.processingDescription || coffee.process,
