@@ -173,9 +173,15 @@ export function TastingSettings({
             <textarea
               rows={2}
               maxLength={3000}
+              aria-label="Participant instructions"
               value={config.instructions}
               onChange={(e) => patch({ instructions: e.target.value })}
             />
+            <small>
+              Instructions and tasting suggestions shown on phones at
+              registration, while tasting and while waiting for results. Line
+              breaks are preserved.
+            </small>
           </label>
         </section>
         <QuestionBlocksEditor
@@ -339,21 +345,27 @@ export function TastingSettings({
                         }
                       />
                     </label>
-                    {config.mode === "match" && (
-                      <label className="attribute-row">
-                        Full processing description
-                        <input
-                          value={c.processingDescription || ""}
-                          maxLength={400}
-                          placeholder="Optional — replaces processing labels in the reference"
-                          onChange={(e) =>
-                            changeCoffee(c.id, {
-                              processingDescription: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                    )}
+                    <label className="attribute-row">
+                      Full processing description
+                      <textarea
+                        rows={2}
+                        aria-label="Full processing description"
+                        value={c.processingDescription || ""}
+                        maxLength={400}
+                        placeholder="e.g. Anaerobic washed; 48-hour fermentation, then raised-bed drying"
+                        onChange={(e) =>
+                          changeCoffee(c.id, {
+                            processingDescription: e.target.value,
+                          })
+                        }
+                      />
+                      <small>
+                        Descriptive coffee information. The Processing and
+                        Fermentation choices below still define the answer key.
+                        Identification participants see this only after results
+                        are revealed.
+                      </small>
+                    </label>
                     <label className="attribute-row">
                       Processing
                       <select
@@ -670,6 +682,7 @@ export function TastingSettings({
                           type="number"
                           min={0}
                           max={1000}
+                          disabled={!q.enabled}
                           value={q.points}
                           onChange={(e) =>
                             changeQuestion(q.id, {
@@ -682,6 +695,7 @@ export function TastingSettings({
                       <div className="question-setting-actions">
                         <button
                           className="button secondary"
+                          disabled={!q.enabled}
                           onClick={() => setEditing(q.id)}
                         >
                           Options & answers
@@ -758,73 +772,70 @@ export function TastingSettings({
           )}
         </details>
         <details className="tasting-panel settings-group">
-          <summary className="settings-switch-heading">
-            <span>Coffee favourites</span>
+          <summary>Coffee favourites</summary>
+          <label className="inline-check feature-switch">
             <input
               type="checkbox"
               aria-label="Enable coffee ratings"
               checked={config.ratings || false}
               onChange={(e) => patch({ ratings: e.target.checked })}
-              onClick={(e) => e.stopPropagation()}
             />
-          </summary>
-          {config.ratings && (
-            <>
-              <label className="inline-check">
-                <input
-                  type="checkbox"
-                  checked={config.negativeRatings !== false}
-                  onChange={(e) => patch({ negativeRatings: e.target.checked })}
-                />
-                Allow dislikes
-              </label>
-              <label className="inline-check">
-                <input
-                  type="checkbox"
-                  checked={
-                    presentation.showDislikes ??
-                    config.negativeRatings !== false
-                  }
-                  onChange={(e) =>
-                    patch({
-                      presentation: {
-                        ...presentation,
-                        showDislikes: e.target.checked,
-                      },
-                    })
-                  }
-                />
-                Show dislike totals in results
-              </label>
-              <p className="small muted">
-                6 positive
-                {config.negativeRatings !== false ? " and 6 negative" : ""}{" "}
-                points per participant. Up to 3 per sample. Ratings don’t change
-                quiz scores.
-              </p>
-            </>
-          )}
-          <label>
-            Favourite coffees to display
-            <input
-              type="number"
-              min={1}
-              max={30}
-              value={presentation.favouriteLimit ?? 3}
-              onChange={(e) =>
-                patch({
-                  presentation: {
-                    ...presentation,
-                    favouriteLimit: Number(e.target.value),
-                  },
-                })
-              }
-            />
+            Enable coffee ratings
           </label>
+          <fieldset className="feature-controls" disabled={!config.ratings}>
+            <label className="inline-check">
+              <input
+                type="checkbox"
+                checked={config.negativeRatings !== false}
+                onChange={(e) => patch({ negativeRatings: e.target.checked })}
+              />
+              Allow dislikes
+            </label>
+            <label className="inline-check">
+              <input
+                type="checkbox"
+                checked={
+                  presentation.showDislikes ?? config.negativeRatings !== false
+                }
+                onChange={(e) =>
+                  patch({
+                    presentation: {
+                      ...presentation,
+                      showDislikes: e.target.checked,
+                    },
+                  })
+                }
+              />
+              Show dislike totals in results
+            </label>
+            <p className="small muted">
+              6 positive
+              {config.negativeRatings !== false ? " and 6 negative" : ""} points
+              per participant. Up to 3 per sample. Ratings don’t change quiz
+              scores.
+            </p>
+            <label>
+              Favourite coffees to display
+              <input
+                type="number"
+                min={1}
+                max={30}
+                value={presentation.favouriteLimit ?? 3}
+                onChange={(e) =>
+                  patch({
+                    presentation: {
+                      ...presentation,
+                      favouriteLimit: Number(e.target.value),
+                    },
+                  })
+                }
+              />
+            </label>
+          </fieldset>
         </details>
         <details className="tasting-panel settings-group">
-          <summary className="settings-switch-heading">
-            <span>Presentation & reveals</span>
+          <summary>Presentation & reveals</summary>
+          <label className="inline-check feature-switch">
             <input
               type="checkbox"
               aria-label="Presenter-controlled reveals"
@@ -837,27 +848,13 @@ export function TastingSettings({
                   },
                 })
               }
-              onClick={(e) => e.stopPropagation()}
             />
-          </summary>
-          <label>
-            Contestants to display
-            <input
-              type="number"
-              min={1}
-              max={50}
-              value={presentation.standingsLimit ?? 15}
-              onChange={(e) =>
-                patch({
-                  presentation: {
-                    ...presentation,
-                    standingsLimit: Number(e.target.value),
-                  },
-                })
-              }
-            />
+            Presenter-controlled reveals
           </label>
-          {presentation.manualReveal && (
+          <fieldset
+            className="feature-controls"
+            disabled={!presentation.manualReveal}
+          >
             <label>
               Top places to reveal individually
               <input
@@ -879,7 +876,24 @@ export function TastingSettings({
                 together, counting down to first.
               </small>
             </label>
-          )}
+          </fieldset>
+          <label>
+            Contestants to display
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={presentation.standingsLimit ?? 15}
+              onChange={(e) =>
+                patch({
+                  presentation: {
+                    ...presentation,
+                    standingsLimit: Number(e.target.value),
+                  },
+                })
+              }
+            />
+          </label>
           <p className="small muted">
             Host and sponsor logos appear on the projector and participant
             answer page. Upload an image or use a public HTTPS image link.
@@ -1039,8 +1053,9 @@ export function TastingSettings({
             />
           </label>
           <label>
-            Intro text
+            Waiting & tasting message
             <textarea
+              aria-label="Waiting & tasting message"
               rows={3}
               maxLength={2000}
               value={presentation.intro}
@@ -1050,6 +1065,11 @@ export function TastingSettings({
                 })
               }
             />
+            <small>
+              Shown on the projector's Join and Progress screens, including
+              while submissions are open or results are pending. Leave blank to
+              use the participant instructions.
+            </small>
           </label>
           {(
             [

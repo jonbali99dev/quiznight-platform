@@ -4,6 +4,7 @@ import {
   publicTastingConfig,
   type TastingState,
   type TastingAnswer,
+  type TastingConfig,
 } from "../../src/lib/tasting";
 const host = {
   id: "00000000-0000-4000-8000-000000007001",
@@ -76,6 +77,181 @@ async function identity(page: Page, role: "host" | "player", joined = true) {
     r.fulfill({ json: role === "host" ? host : player }),
   );
 }
+test("processing identification saves its full description without exposing it before reveal", async ({
+  page,
+}) => {
+  await identity(page, "host", false);
+  let saved:
+    | { id: string; title: string; revision: number; config: TastingConfig }
+    | undefined;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "library")
+      return r.fulfill({ json: { decks: [], sessions: [], tastings: [] } });
+    if (action === "tasting_setup_save")
+      saved = { ...payload.event, revision: 1 };
+    return r.fulfill({ json: saved });
+  });
+  await page.goto("/tastings/new?mode=identify");
+  await page.locator(".tasting-coffee-editor summary").first().click();
+  await page
+    .getByLabel("Full processing description", { exact: false })
+    .first()
+    .fill("Anaerobic washed, 48 hours\nRaised-bed drying");
+  await page
+    .getByLabel("Participant instructions", { exact: true })
+    .fill("Taste slowly.\nSubmit after all samples.");
+  await page
+    .locator("summary")
+    .filter({ hasText: "Presentation & reveals" })
+    .click();
+  await page
+    .getByLabel("Waiting & tasting message", { exact: false })
+    .fill("Welcome.\nDiscuss aromas while everyone finishes.");
+  await page
+    .getByRole("button", { name: "Preview phone", exact: true })
+    .click();
+  const phone = page.frameLocator(".tasting-phone-frame");
+  await expect(phone.getByText(/Anaerobic washed/)).toHaveCount(0);
+  await expect(phone.locator(".tasting-instructions")).toContainText(
+    "Submit after all samples.",
+  );
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Save tasting", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  expect(saved!.config.coffees[0].processingDescription).toBe(
+    "Anaerobic washed, 48 hours\nRaised-bed drying",
+  );
+  expect(saved!.config.coffees[0].process).toBe("washed");
+  expect(saved!.config.presentation!.intro).toContain("Discuss aromas");
+  await page.goto(`/tastings/${saved!.id}/edit`);
+  await page.locator(".tasting-coffee-editor summary").first().click();
+  await expect(
+    page.getByLabel("Full processing description", { exact: false }).first(),
+  ).toHaveValue("Anaerobic washed, 48 hours\nRaised-bed drying");
+});
+
+test("phone instructions persist during registration, tasting and submission waiting", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await identity(page, "player", false);
+  const current = state("identify");
+  current.config.instructions =
+    "Sip slowly.\nRinse your spoon.\nSubmit once you finish.";
+  current.status = "draft";
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action } = r.request().postDataJSON();
+    return r.fulfill({
+      json:
+        action === "tasting_info"
+          ? {
+              title: current.title,
+              instructions: current.config.instructions,
+              status: current.status,
+              eventTheme: "halloween",
+            }
+          : current,
+    });
+  });
+  await page.goto("/join?code=T12345");
+  await expect(page.locator(".tasting-instructions")).toHaveCSS(
+    "white-space",
+    "pre-wrap",
+  );
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Sam");
+  await page
+    .getByRole("textbox", { name: "Email", exact: true })
+    .fill("sam@example.test");
+  await page.getByRole("button", { name: "Join tasting", exact: true }).click();
+  await expect(
+    page.getByText(
+      "You’re registered. The organiser will open the tasting shortly.",
+    ),
+  ).toBeVisible();
+  for (const status of ["open", "closed"] as const) {
+    current.status = status;
+    current.entry!.submittedAt = new Date().toISOString();
+    await page.reload();
+    await expect(
+      page.getByText("Submission received", { exact: true }),
+    ).toBeVisible();
+    await expect(page.locator(".tasting-instructions")).toHaveText(
+      current.config.instructions,
+    );
+  }
+  current.status = "revealed";
+  current.reveal = [
+    {
+      sampleId: current.config.samples[0].id,
+      coffee: {
+        ...current.hostConfig!.coffees[0],
+        processingDescription: "48-hour anaerobic washed",
+      },
+      country: "231",
+      continent: "Africa",
+      altitude: "higher",
+    },
+  ];
+  await page.reload();
+  await expect(
+    page.getByText("48-hour anaerobic washed", { exact: true }),
+  ).toBeVisible();
+});
+
+test("projector guidance follows Join, Progress and waiting states with a phone-instruction fallback", async ({
+  page,
+}) => {
+  const current = state("identify");
+  current.config.eventTheme = "halloween";
+  current.config.instructions = "Sip slowly.\nWait until everyone finishes.";
+  current.config.presentation = {
+    intro: "",
+    showJoin: true,
+    showProgress: true,
+    showCoffees: true,
+    showFavourites: true,
+    showStandings: true,
+  };
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    auth(player),
+  );
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({ json: current }),
+  );
+  for (const [status, section] of [
+    ["draft", "join"],
+    ["open", "progress"],
+    ["closed", "progress"],
+  ] as const) {
+    current.status = status;
+    current.presentationSection = section;
+    await page.goto(
+      `/tastings/${current.id}/display?token=${crypto.randomUUID()}`,
+    );
+    await expect(page.locator(".tasting-stage-guidance")).toHaveText(
+      current.config.instructions,
+    );
+    await expect(page.locator(".tasting-stage-guidance")).toHaveCSS(
+      "white-space",
+      "pre-wrap",
+    );
+    expect(
+      await page
+        .locator(".tasting-stage")
+        .evaluate((node) => node.scrollHeight <= node.clientHeight + 2),
+    ).toBe(true);
+  }
+  current.config.presentation.intro =
+    "Discuss aromas.\nResults will follow shortly.";
+  await page.reload();
+  await expect(page.locator(".tasting-stage-guidance")).toHaveText(
+    current.config.presentation.intro,
+  );
+  await page.screenshot({ path: "test-results/tasting-waiting-guidance.png" });
+});
+
 test("mobile matching keeps private notes, warns on repeats, and sends one scoring-only submission", async ({
   page,
 }) => {
@@ -2184,6 +2360,146 @@ test("fresh anonymous tasting join does not invoke host protection", async ({
   ).toHaveCount(0);
 });
 
+test("feature switches keep dependent controls visible, disabled and preserved", async ({
+  page,
+}) => {
+  await page.goto("/tastings/new?mode=identify");
+  await page
+    .locator("summary")
+    .filter({ hasText: "Coffee favourites" })
+    .click();
+  const ratings = page.getByRole("checkbox", {
+    name: "Enable coffee ratings",
+    exact: true,
+  });
+  const limit = page.getByLabel("Favourite coffees to display", {
+    exact: true,
+  });
+  await expect(limit).toBeVisible();
+  await expect(limit).toBeDisabled();
+  await ratings.check();
+  await limit.fill("5");
+  await ratings.uncheck();
+  await expect(limit).toBeDisabled();
+  await ratings.check();
+  await expect(limit).toHaveValue("5");
+  await page
+    .locator("summary")
+    .filter({ hasText: "Presentation & reveals" })
+    .click();
+  const reveals = page.getByRole("checkbox", {
+    name: "Presenter-controlled reveals",
+    exact: true,
+  });
+  const places = page.getByLabel("Top places to reveal individually", {
+    exact: false,
+  });
+  await expect(places).toBeVisible();
+  await expect(places).toBeDisabled();
+  await expect(
+    page.getByLabel("Contestants to display", { exact: true }),
+  ).toBeEnabled();
+  await reveals.check();
+  await places.fill("2");
+  await reveals.uncheck();
+  await expect(places).toBeDisabled();
+  await reveals.check();
+  await expect(places).toHaveValue("2");
+});
+
+for (const theme of ["standard", "halloween"]) {
+  test(`${theme} favourite podium fits three staggered cards and print flags overflowing notes`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const config = newTastingConfig("identify");
+    config.eventTheme = theme;
+    config.ratings = true;
+    config.coffees.forEach((coffee, i) => {
+      coffee.roaster = `Independent coffee roaster ${i + 1}`;
+      coffee.name = "Producer name and farm lot";
+      coffee.origin = "Sidama, Ethiopia";
+      coffee.processingDescription =
+        "Extended natural fermentation, carefully dried on raised beds";
+      coffee.notes = "Stone fruit, jasmine and cocoa";
+      coffee.varietal = "Heirloom";
+    });
+    config.coffees[0].notes = "Long tasting notes ".repeat(50);
+    await page.addInitScript(
+      (config) =>
+        localStorage.setItem(
+          "tasting-new-setup",
+          JSON.stringify({
+            config,
+            title: "Coffee awards",
+            id: crypto.randomUUID(),
+          }),
+        ),
+      config,
+    );
+    await page.goto("/tastings/new?mode=identify");
+    await page
+      .getByRole("button", { name: "Preview presentation", exact: true })
+      .click();
+    const preview = page.getByRole("dialog", { name: "Presentation preview" });
+    await preview
+      .getByRole("button", { name: "Favourites", exact: true })
+      .click();
+    const stage = (await preview.locator(".tasting-stage").boundingBox())!;
+    const cards = await preview.locator(".favourite-grid > article").all();
+    expect(cards).toHaveLength(3);
+    const sizes = [];
+    for (const card of cards) {
+      const bounds = (await card.boundingBox())!;
+      sizes.push(bounds);
+      expect(bounds.y + bounds.height).toBeLessThan(stage.y + stage.height);
+      expect(bounds.height).toBeLessThan(stage.height * 0.6);
+      expect(
+        await card.evaluate(
+          (node) => node.scrollHeight <= node.clientHeight + 2,
+        ),
+      ).toBe(true);
+      for (const item of await card.locator("h3, p").all()) {
+        expect(
+          await item.evaluate(
+            (node) => node.scrollHeight <= node.clientHeight + 1,
+          ),
+        ).toBe(true);
+      }
+    }
+    expect(sizes[0].height).toBeGreaterThan(sizes[1].height);
+    expect(sizes[1].height).toBeGreaterThan(sizes[2].height);
+    expect(sizes[1].x - sizes[0].x - sizes[0].width).toBeGreaterThan(12);
+    await page.screenshot({
+      path: `test-results/${theme}-favourite-podium.png`,
+    });
+    await preview.getByRole("button", { name: "Close", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Print sample cards", exact: true })
+      .click();
+    const print = page.getByRole("dialog", {
+      name: "Print sample cards",
+      exact: true,
+    });
+    await print
+      .getByRole("combobox", { name: "Card contents", exact: true })
+      .selectOption("reveals");
+    await expect(print.getByRole("alert")).toContainText(
+      "Too much text on sample A",
+    );
+    await expect(
+      print.getByRole("button", { name: "Print / save PDF", exact: true }),
+    ).toBeDisabled();
+    await print
+      .getByRole("combobox", { name: "Card contents", exact: true })
+      .selectOption("labels");
+    await expect(print.getByRole("alert")).toHaveCount(0);
+    await expect(
+      print.getByRole("button", { name: "Print / save PDF", exact: true }),
+    ).toBeEnabled();
+  });
+}
+
 test("event-day settings share sample icons across phone, projector and printable labels with controlled reveals", async ({
   page,
 }) => {
@@ -2198,6 +2514,10 @@ test("event-day settings share sample icons across phone, projector and printabl
     id: crypto.randomUUID(),
     name: `Donated coffee ${i + 1}`,
     roaster: `Roaster ${i + 1}`,
+    origin: "Sidama",
+    processingDescription: "Anaerobic washed; raised-bed drying",
+    varietal: "Heirloom",
+    notes: "Apricot, jasmine and cocoa",
   }));
   c.samples = c.coffees.map((coffee, i) => ({
     id: crypto.randomUUID(),
@@ -2323,25 +2643,40 @@ test("event-day settings share sample icons across phone, projector and printabl
       .locator(".tasting-print-sheet")
       .getByText("Donated coffee 1", { exact: true }),
   ).toHaveCount(0);
-  await print.getByLabel("Width (mm)", { exact: true }).fill("80");
+  await expect(print.getByLabel("Width (mm)", { exact: true })).toHaveCount(0);
   await print
     .getByRole("combobox", { name: "Card contents", exact: true })
     .selectOption("reveals");
   await expect(
-    print.getByRole("heading", { name: "Donated coffee 1", exact: true }),
+    print.getByText("Donated coffee 1", { exact: true }),
   ).toBeVisible();
   await expect(
     print
       .locator(".tasting-print-card")
       .first()
       .getByText("Ethiopia", { exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
     print
       .locator(".tasting-print-card")
       .first()
       .getByText("Africa", { exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
+  const firstCard = print.locator(".tasting-print-card").first();
+  const dimensions = await firstCard.boundingBox();
+  expect(dimensions!.height / dimensions!.width).toBeCloseTo(4 / 3, 2);
+  await expect(
+    print.getByRole("button", { name: "Print / save PDF", exact: true }),
+  ).toBeEnabled();
+  await expect(firstCard).toHaveCSS("background-color", "rgb(28, 27, 36)");
+  await expect(firstCard.locator("h2 img")).toHaveCSS(
+    "filter",
+    "brightness(0) invert(1)",
+  );
+  await print.getByLabel("Use event theme", { exact: true }).uncheck();
+  await expect(firstCard).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(firstCard.locator("h2 img")).toHaveCSS("filter", "none");
+  await print.getByLabel("Use event theme", { exact: true }).check();
   await page.emulateMedia({ media: "print" });
   await expect(
     print.getByRole("button", { name: "Print / save PDF", exact: true }),
@@ -2351,11 +2686,23 @@ test("event-day settings share sample icons across phone, projector and printabl
     .locator(".tasting-print-card")
     .first()
     .evaluate((node) => node.getBoundingClientRect().width);
-  expect(printWidth).toBeCloseTo((80 * 96) / 25.4, 0);
+  expect(printWidth).toBeCloseTo((90 * 96) / 25.4, 0);
+  await expect(
+    print.locator("dt").filter({ hasText: /^(Altitude|Country|Continent)$/ }),
+  ).toHaveCount(0);
   await page.pdf({
     path: "test-results/event-day-reveal-cards.pdf",
     printBackground: true,
     preferCSSPageSize: true,
+  });
+  await page.emulateMedia({ media: "screen" });
+  await print.getByLabel("Use event theme", { exact: true }).uncheck();
+  await page.emulateMedia({ media: "print" });
+  await page.pdf({
+    path: "test-results/plain-reveal-cards-scaled.pdf",
+    printBackground: true,
+    preferCSSPageSize: true,
+    scale: 0.8,
   });
   await page.emulateMedia({ media: "screen" });
   await print.getByRole("button", { name: "Close", exact: true }).click();
@@ -2376,6 +2723,7 @@ test("participant character selection is optional and piggybacks on registration
   await identity(page, "player", false);
   const current = state("identify");
   current.config.participantIcons = true;
+  current.config.eventTheme = "halloween";
   let registration: any;
   await page.route("**/rest/v1/rpc/quiz_api", (r) => {
     const { action, payload } = r.request().postDataJSON();
@@ -2383,7 +2731,7 @@ test("participant character selection is optional and piggybacks on registration
     return r.fulfill({
       json:
         action === "tasting_info"
-          ? { ...current, participantIcons: true }
+          ? { ...current, participantIcons: true, eventTheme: "halloween" }
           : current,
     });
   });
@@ -2394,6 +2742,16 @@ test("participant character selection is optional and piggybacks on registration
     .fill("pat@example.test");
   await page.getByRole("button", { name: "bat", exact: true }).click();
   const grid = page.locator(".tasting-icon-picker");
+  await expect(grid.locator("img").first()).toHaveCSS(
+    "filter",
+    "brightness(0) invert(1)",
+  );
+  await expect(
+    grid.getByRole("button", { name: "bat", exact: true }),
+  ).toHaveCSS("background-color", "rgb(56, 43, 70)");
+  await page.screenshot({
+    path: "test-results/halloween-participant-icon-picker.png",
+  });
   expect(
     await grid.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
   ).toBe(true);
@@ -2402,6 +2760,77 @@ test("participant character selection is optional and piggybacks on registration
     page.getByRole("heading", { name: "Sample A", exact: true }),
   ).toBeVisible();
   expect(registration.avatar).toBe("halloween-03");
+  await expect(page.locator(".sample-identity-tile img").first()).toHaveCSS(
+    "filter",
+    "brightness(0) invert(1)",
+  );
+  await page.screenshot({
+    path: "test-results/halloween-participant-tasting.png",
+  });
+});
+
+test("coffee reveal shows answer values without the processing question wording", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    auth(player),
+  );
+  const current = state("identify");
+  current.config.eventTheme = "halloween";
+  current.status = "revealed";
+  current.presentationSection = "coffees";
+  current.summary = {
+    submitted: 1,
+    samples: current.config.samples.map((sample, i) => ({
+      ...sample,
+      coffee: current.hostConfig!.coffees[i],
+      correct: 1,
+      total: 1,
+      positive: 0,
+      negative: 0,
+      net: 0,
+      attributes: [
+        {
+          label: "Match the coffee processing method",
+          answer: "Washed",
+          correct: 1,
+          total: 1,
+        },
+        { label: "Origin country", answer: "Ethiopia", correct: 1, total: 1 },
+      ],
+    })),
+  };
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({ json: current }),
+  );
+  await page.goto(
+    `/tastings/${current.id}/display?token=${crypto.randomUUID()}`,
+  );
+  await expect(page.locator(".coffee-attribute-answers").first()).toHaveText(
+    "Ethiopia",
+  );
+  await expect(
+    page.locator(".coffee-attribute-answers").first(),
+  ).toHaveAttribute("title", "Ethiopia");
+  await expect(
+    page.getByText("Match the coffee processing method", { exact: false }),
+  ).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page
+        .locator(".coffee-result-card")
+        .evaluateAll((nodes) =>
+          nodes.every((node) =>
+            node
+              .getAnimations({ subtree: true })
+              .every((animation) => animation.playState === "finished"),
+          ),
+        ),
+    )
+    .toBe(true);
+  await page.screenshot({ path: "test-results/halloween-coffee-reveal.png" });
 });
 
 test("host reveal position survives projector refresh without full form reads on each click", async ({
