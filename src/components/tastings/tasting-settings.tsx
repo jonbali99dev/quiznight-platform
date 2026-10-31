@@ -636,16 +636,16 @@ export function TastingSettings({
             Personal notes on phones
           </label>
         </details>
-        <details className="tasting-panel settings-group">
+        <details className="tasting-panel settings-group" open>
           <summary>
             {config.mode === "identify"
-              ? "Coffee questions"
+              ? "Coffee questions & points"
               : "Matching points"}
           </summary>
           <p className="small muted">
             {config.mode === "identify"
-              ? "Switch questions on or off for each coffee card. External questions are managed in their own blocks."
-              : "Fixed points. Earliest final submission breaks tied scores."}
+              ? "Set default points per question. Options & answers lets you override points for individual correct options. Incorrect answers earn zero."
+              : "Set a default below, then override individual coffees if needed. Blank overrides use the default. Incorrect matches earn zero; earliest submission breaks ties."}
           </p>
           {config.mode === "identify" ? (
             <>
@@ -671,6 +671,7 @@ export function TastingSettings({
                           min={0}
                           max={1000}
                           value={q.points}
+                          aria-label={`${q.label} points`}
                           onChange={(e) =>
                             changeQuestion(q.id, {
                               points: Number(e.target.value),
@@ -741,20 +742,46 @@ export function TastingSettings({
               </div>
             </>
           ) : (
-            <label className="attribute-row">
-              Points per correct match
-              <input
-                type="number"
-                min={0}
-                max={1000}
-                value={config.points.match}
-                onChange={(e) =>
-                  patch({
-                    points: { ...config.points, match: Number(e.target.value) },
-                  })
-                }
-              />
-            </label>
+            <>
+              <label className="attribute-row">
+                Points per correct match
+                <input
+                  type="number"
+                  min={0}
+                  max={1000}
+                  value={config.points.match}
+                  onChange={(e) =>
+                    patch({
+                      points: {
+                        ...config.points,
+                        match: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+              {config.coffees.map((coffee) => (
+                <label key={coffee.id}>
+                  Match points:{" "}
+                  {[coffee.roaster, coffee.name].filter(Boolean).join(" · ")}
+                  <input
+                    type="number"
+                    min={0}
+                    max={1000}
+                    value={coffee.matchPoints ?? ""}
+                    placeholder={`Default (${config.points.match})`}
+                    onChange={(e) =>
+                      changeCoffee(coffee.id, {
+                        matchPoints:
+                          e.target.value === ""
+                            ? undefined
+                            : Number(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+              ))}
+            </>
           )}
         </details>
         <details className="tasting-panel settings-group">

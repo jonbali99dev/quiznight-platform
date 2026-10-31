@@ -99,7 +99,9 @@ export function QuestionAnswerKey({
       )}
       <p className="small muted">
         Tick one correct answer. The key stays private until results are
-        revealed.
+        revealed. Option points replace the question default only when that
+        option is correct. Leave blank to use {question.points} points.
+        Incorrect answers earn zero.
       </p>
       {question.kind === "altitude" && coffee && (
         <div className="attribute-row">
@@ -156,6 +158,33 @@ export function QuestionAnswerKey({
               />
             </label>
           )}
+          <label>
+            Points if correct
+            <input
+              aria-label={`Points when ${option.label} is correct`}
+              type="number"
+              min={0}
+              max={1000}
+              disabled={!question.enabled}
+              placeholder={`Default (${question.points})`}
+              value={option.points ?? ""}
+              onChange={(e) =>
+                onQuestion({
+                  options: question.options.map((o) =>
+                    o.id === option.id
+                      ? {
+                          ...o,
+                          points:
+                            e.target.value === ""
+                              ? undefined
+                              : Number(e.target.value),
+                        }
+                      : o,
+                  ),
+                })
+              }
+            />
+          </label>
           <label className="inline-check">
             <input
               type="checkbox"

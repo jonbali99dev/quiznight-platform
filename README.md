@@ -158,6 +158,10 @@ are ranked first; earliest server-recorded final submission breaks ties. The dea
 closes submissions even if the organiser’s phone is asleep. Publish results when ready;
 use the optional **Results display** for a projector, or announce from the dashboard.
 
+Set points independently per question, per matched coffee and per correct answer
+option. Blank overrides inherit the default; zero awards zero. See
+[granular tasting points](docs/tasting-granular-points.md) for controls and release order.
+
 Personal notes and scratch guesses stay in that browser. They survive a refresh but
 are not synced, exported, or recovered on another device. A host-issued recovery link
 transfers registration and submitted answers, expires after 10 minutes, and revokes the

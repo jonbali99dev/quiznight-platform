@@ -78,6 +78,7 @@ export const questionSchema = z.object({
       z.object({
         id: z.string().min(1).max(80),
         label: z.string().trim().min(1).max(120),
+        points: z.number().int().min(0).max(1000).optional(),
       }),
     )
     .max(60),
@@ -91,6 +92,14 @@ export const questionSchema = z.object({
     .optional(),
 });
 export type TastingQuestion = z.infer<typeof questionSchema>;
+/** Overrides award points only when the chosen option is correct. */
+export function questionPoints(q: TastingQuestion, choice?: string) {
+  return q.marking === "unscored"
+    ? 0
+    : q.input === "text"
+      ? q.points
+      : (q.options.find((o) => o.id === choice)?.points ?? q.points);
+}
 export const fermentationLabels = {
   traditional: "None / traditional",
   advanced: "Extended / experimental",

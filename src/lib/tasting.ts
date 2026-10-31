@@ -10,6 +10,7 @@ import {
   correctAnswer,
   eventQuestions,
   eventResponseId,
+  questionPoints,
 } from "./tasting-questions";
 export const processes = ["washed", "honey", "natural"] as const;
 export const fermentations = ["traditional", "advanced"] as const;
@@ -37,6 +38,7 @@ export const tastingPointsSchema = z.object({
 });
 export const coffeeSchema = z.object({
   id: z.string().uuid(),
+  matchPoints: z.number().int().min(0).max(1000).optional(),
   color: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
@@ -333,6 +335,7 @@ export type PublicTastingCoffee = Pick<
   | "notes"
   | "color"
   | "originCode"
+  | "matchPoints"
 >;
 export type PublicTastingConfig = Omit<
   TastingConfig,
@@ -499,6 +502,7 @@ export function publicTastingConfig(
                 notes,
                 color,
                 originCode,
+                matchPoints,
               }) => ({
                 id,
                 name,
@@ -511,6 +515,7 @@ export function publicTastingConfig(
                 notes,
                 color,
                 originCode,
+                ...(matchPoints === undefined ? {} : { matchPoints }),
               }),
             )
         : [],
@@ -554,7 +559,7 @@ export function tastingScore(
         questionAnswer(q, eventAnswer),
         config.eventAnswerKeys?.[q.id],
       )
-        ? q.points
+        ? questionPoints(q, questionAnswer(q, eventAnswer))
         : 0),
     0,
   );
@@ -563,7 +568,10 @@ export function tastingScore(
     const a = answers.find((a) => a.sampleId === s.id);
     if (!a) return total;
     if (config.mode === "match")
-      return total + (a.coffeeId === c.id ? config.points.match : 0);
+      return (
+        total +
+        (a.coffeeId === c.id ? (c.matchPoints ?? config.points.match) : 0)
+      );
     return (
       total +
       sampleQuestions(config, s.id).reduce(
@@ -571,7 +579,7 @@ export function tastingScore(
           n +
           (questionAnswer(q, a) ===
           correctAnswer(q, c, config.fields.altitudeThreshold)
-            ? q.points
+            ? questionPoints(q, questionAnswer(q, a))
             : 0),
         0,
       )

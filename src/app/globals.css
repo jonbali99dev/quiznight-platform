@@ -4639,7 +4639,7 @@ input:disabled {
 }
 .question-choice-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) minmax(80px, 120px) auto auto;
   gap: 12px;
   align-items: end;
 }
@@ -4655,6 +4655,11 @@ input:disabled {
   height: 20px;
   accent-color: var(--violet);
   flex-shrink: 0;
+}
+@media (max-width: 600px) {
+  .question-choice-row {
+    grid-template-columns: minmax(0, 1fr) minmax(70px, 100px);
+  }
 }
 .coffee-results {
   display: grid;

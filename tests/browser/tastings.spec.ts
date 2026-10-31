@@ -4,6 +4,7 @@ import {
   publicTastingConfig,
   type TastingState,
   type TastingAnswer,
+  type TastingConfig,
 } from "../../src/lib/tasting";
 const host = {
   id: "00000000-0000-4000-8000-000000007001",
@@ -76,6 +77,150 @@ async function identity(page: Page, role: "host" | "player", joined = true) {
     r.fulfill({ json: role === "host" ? host : player }),
   );
 }
+test("matching defaults and per-coffee point overrides survive save, reload and clearing", async ({
+  page,
+}) => {
+  await identity(page, "host", false);
+  let saved:
+    | { id: string; title: string; revision: number; config: TastingConfig }
+    | undefined;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "library")
+      return r.fulfill({ json: { decks: [], sessions: [], tastings: [] } });
+    if (action === "tasting_setup_save")
+      saved = { ...payload.event, revision: (saved?.revision || 0) + 1 };
+    return r.fulfill({ json: saved });
+  });
+  await page.goto("/tastings/new?mode=match");
+  await expect(
+    page.getByLabel("Points per correct match", { exact: true }),
+  ).toBeVisible();
+  await page.getByLabel("Points per correct match", { exact: true }).fill("4");
+  await page.getByLabel("Match points: Coffee 1", { exact: true }).fill("9");
+  await page.getByLabel("Match points: Coffee 2", { exact: true }).fill("0");
+  await page.getByRole("button", { name: "Save tasting", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  expect(saved!.config.points.match).toBe(4);
+  expect(saved!.config.coffees.map((c) => c.matchPoints)).toEqual([
+    9,
+    0,
+    undefined,
+  ]);
+  await page.goto(`/tastings/${saved!.id}/edit`);
+  await expect(
+    page.getByLabel("Match points: Coffee 1", { exact: true }),
+  ).toHaveValue("9");
+  await expect(
+    page.getByLabel("Match points: Coffee 2", { exact: true }),
+  ).toHaveValue("0");
+  await page.getByLabel("Match points: Coffee 1", { exact: true }).fill("");
+  await page.getByRole("button", { name: "Save tasting", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  expect(saved!.config.coffees[0]).not.toHaveProperty("matchPoints");
+});
+
+test("question defaults and correct-option points stay independent on a small screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await identity(page, "host", false);
+  let saved:
+    | { id: string; title: string; revision: number; config: TastingConfig }
+    | undefined;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "library")
+      return r.fulfill({ json: { decks: [], sessions: [], tastings: [] } });
+    if (action === "tasting_setup_save")
+      saved = { ...payload.event, revision: (saved?.revision || 0) + 1 };
+    return r.fulfill({ json: saved });
+  });
+  await page.goto("/tastings/new?mode=identify");
+  const row = page
+    .locator(".question-setting-row")
+    .filter({ has: page.getByLabel("Processing points", { exact: true }) });
+  await expect(
+    row.getByLabel("Processing points", { exact: true }),
+  ).toBeVisible();
+  await row.getByLabel("Processing points", { exact: true }).fill("3");
+  await row
+    .getByRole("button", { name: "Options & answers", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", {
+    name: "Options: Processing",
+    exact: true,
+  });
+  await dialog
+    .getByRole("spinbutton", {
+      name: "Points when Washed is correct",
+      exact: true,
+    })
+    .fill("7");
+  await dialog
+    .getByRole("spinbutton", {
+      name: "Points when Honey is correct",
+      exact: true,
+    })
+    .fill("0");
+  await expect(
+    dialog.getByRole("checkbox", {
+      name: "Correct answer: Washed",
+      exact: true,
+    }),
+  ).toBeChecked();
+  expect(
+    await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+  ).toBe(true);
+  await page.screenshot({
+    path: "test-results/granular-option-points-mobile.png",
+  });
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Save tasting", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  expect(
+    saved!.config.questions!.find((q) => q.kind === "process"),
+  ).toMatchObject({
+    points: 3,
+    options: [
+      { id: "washed", points: 7 },
+      { id: "honey", points: 0 },
+      { id: "natural" },
+    ],
+  });
+  await page.goto(`/tastings/${saved!.id}/edit`);
+  await page.getByLabel("Processing points", { exact: true }).fill("5");
+  await page
+    .locator(".question-setting-row")
+    .filter({ has: page.getByLabel("Processing points", { exact: true }) })
+    .getByRole("button", { name: "Options & answers", exact: true })
+    .click();
+  await expect(
+    dialog.getByRole("spinbutton", {
+      name: "Points when Washed is correct",
+      exact: true,
+    }),
+  ).toHaveValue("7");
+  await expect(
+    dialog.getByRole("spinbutton", {
+      name: "Points when Natural is correct",
+      exact: true,
+    }),
+  ).toHaveAttribute("placeholder", "Default (5)");
+  await dialog
+    .getByRole("spinbutton", {
+      name: "Points when Washed is correct",
+      exact: true,
+    })
+    .fill("");
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Save tasting", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  expect(
+    saved!.config.questions!.find((q) => q.kind === "process")!.options[0],
+  ).not.toHaveProperty("points");
+});
+
 test("mobile matching keeps private notes, warns on repeats, and sends one scoring-only submission", async ({
   page,
 }) => {
@@ -619,7 +764,7 @@ test("builder enables country and continent independently and saves per-coffee t
     return r.fulfill({ json: current });
   });
   await page.goto("/tastings/new?mode=identify");
-  await page.locator("summary").filter({ hasText: "Coffee questions" }).click();
+  await expect(page.getByLabel("Origin country", { exact: true })).toBeVisible();
   await page.getByLabel("Origin country", { exact: true }).check();
   await page.getByLabel("Origin continent", { exact: true }).check();
   await page.getByLabel("Altitude", { exact: true }).check();
