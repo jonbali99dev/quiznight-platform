@@ -5,6 +5,15 @@ import { eventTheme, eventThemeProps } from "@/lib/event-themes";
 import { Modal } from "../ui";
 import { SampleIdentity } from "./sample-identity";
 
+const defaultSizes = {
+  icon: 100,
+  sample: 100,
+  roaster: 100,
+  coffee: 100,
+  details: 100,
+  title: 100,
+};
+
 export function TastingPrintCards({
   config,
   title,
@@ -17,6 +26,7 @@ export function TastingPrintCards({
     [accent, setAccent] = useState(true);
   const sheet = useRef<HTMLDivElement>(null);
   const [overflow, setOverflow] = useState<string[]>([]);
+  const [sizes, setSizes] = useState(defaultSizes);
   const themeId = accent ? config.eventTheme || "standard" : "standard";
   const theme = eventTheme(themeId);
   const identityConfig = {
@@ -46,7 +56,7 @@ export function TastingPrintCards({
       active = false;
       observer.disconnect();
     };
-  }, [open, kind, accent, config, title]);
+  }, [open, kind, accent, config, title, sizes]);
   return (
     <>
       <button
@@ -76,6 +86,48 @@ export function TastingPrintCards({
               />
               Use event theme
             </label>
+            <details>
+              <summary>Adjust element sizes</summary>
+              <div className="stack">
+                {(
+                  [
+                    ["icon", "Icon / letter"],
+                    ...(kind === "labels"
+                      ? [["sample", "Sample label"]]
+                      : [
+                          ["roaster", "Roaster name"],
+                          ["coffee", "Coffee name"],
+                          ["details", "Coffee details"],
+                        ]),
+                    ["title", "Event title"],
+                  ] as [keyof typeof defaultSizes, string][]
+                ).map(([key, label]) => (
+                  <label key={key}>
+                    {label}: {sizes[key]}%
+                    <input
+                      type="range"
+                      min="60"
+                      max="150"
+                      step="5"
+                      value={sizes[key]}
+                      onChange={(e) =>
+                        setSizes((current) => ({
+                          ...current,
+                          [key]: Number(e.target.value),
+                        }))
+                      }
+                    />
+                  </label>
+                ))}
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => setSizes(defaultSizes)}
+                >
+                  Reset sizes
+                </button>
+              </div>
+            </details>
             <p className="small muted">
               Fixed 3:4 portrait cards · 90 × 120 mm at 100%. Adjust Scale in
               your print dialog to resize the cards. Enable background graphics
@@ -84,7 +136,8 @@ export function TastingPrintCards({
             {overflow.length > 0 && (
               <p role="alert">
                 Too much text on sample {overflow.join(", ")}. Shorten its
-                details before printing; text will not be cut off automatically.
+                details or reduce element sizes before printing; text will not
+                be cut off automatically.
               </p>
             )}
             <button
@@ -111,6 +164,12 @@ export function TastingPrintCards({
                 ),
                 "--print-height": "120mm",
                 "--print-unit": "1mm",
+                ...Object.fromEntries(
+                  Object.entries(sizes).map(([key, value]) => [
+                    `--print-${key}-scale`,
+                    value / 100,
+                  ]),
+                ),
                 "--print-accent": accent ? theme.palette[0] : "#333333",
                 "--print-text": theme.dark ? "#ffffff" : theme.tokens.ink,
                 "--event-heading-font": theme.headingFont || "Lato",

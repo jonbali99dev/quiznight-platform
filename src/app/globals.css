@@ -5438,12 +5438,12 @@ input:disabled {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: calc(14 * var(--print-unit));
-  height: calc(14 * var(--print-unit));
+  width: calc(14 * var(--print-unit) * var(--print-icon-scale, 1));
+  height: calc(14 * var(--print-unit) * var(--print-icon-scale, 1));
   background: transparent;
   color: var(--print-text, var(--ink));
   font:
-    800 calc(7 * var(--print-unit))/1.2 "Lato",
+    800 calc(7 * var(--print-unit) * var(--print-icon-scale, 1))/1.2 "Lato",
     sans-serif;
   margin: 0;
 }
@@ -5454,17 +5454,20 @@ input:disabled {
 }
 .tasting-print-card h3 {
   font:
-    700 calc(6.5 * var(--print-unit))/1.15 var(--event-heading-font),
+    700 calc(6.5 * var(--print-unit) * var(--print-roaster-scale, 1))/1.15
+      var(--event-heading-font),
     "Lato",
     sans-serif;
   overflow-wrap: anywhere;
 }
 .tasting-print-card h4 {
-  font: 700 calc(5.5 * var(--print-unit))/1.2 "Lato", sans-serif;
+  font:
+    700 calc(5.5 * var(--print-unit) * var(--print-coffee-scale, 1))/1.2 "Lato",
+    sans-serif;
   margin: 0 0 calc(3 * var(--print-unit));
 }
 .tasting-print-card.labels h3 {
-  font-size: calc(9 * var(--print-unit));
+  font-size: calc(9 * var(--print-unit) * var(--print-sample-scale, 1));
 }
 .tasting-print-card.labels {
   align-items: center;
@@ -5475,11 +5478,14 @@ input:disabled {
   text-align: center;
 }
 .tasting-print-card.labels h2 {
-  width: calc(36 * var(--print-unit));
-  height: calc(36 * var(--print-unit));
+  width: calc(36 * var(--print-unit) * var(--print-icon-scale, 1));
+  height: calc(36 * var(--print-unit) * var(--print-icon-scale, 1));
 }
 .tasting-print-card :is(h3, p, dl, dd) {
   margin: 0;
+}
+.tasting-print-card dl {
+  font-size: calc(3.1 * var(--print-unit) * var(--print-details-scale, 1));
 }
 .tasting-print-card dt {
   font-weight: bold;
@@ -5493,7 +5499,7 @@ input:disabled {
   margin-top: auto;
   flex-shrink: 0;
   color: var(--print-text, var(--ink));
-  font-size: 0.75em;
+  font-size: calc(2.325 * var(--print-unit) * var(--print-title-scale, 1));
 }
 @media print {
   @page {
