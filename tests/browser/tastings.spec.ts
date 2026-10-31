@@ -4,6 +4,7 @@ import {
   publicTastingConfig,
   type TastingState,
   type TastingAnswer,
+  type TastingConfig,
 } from "../../src/lib/tasting";
 const host = {
   id: "00000000-0000-4000-8000-000000007001",
@@ -76,6 +77,181 @@ async function identity(page: Page, role: "host" | "player", joined = true) {
     r.fulfill({ json: role === "host" ? host : player }),
   );
 }
+test("processing identification saves its full description without exposing it before reveal", async ({
+  page,
+}) => {
+  await identity(page, "host", false);
+  let saved:
+    | { id: string; title: string; revision: number; config: TastingConfig }
+    | undefined;
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action, payload } = r.request().postDataJSON();
+    if (action === "library")
+      return r.fulfill({ json: { decks: [], sessions: [], tastings: [] } });
+    if (action === "tasting_setup_save")
+      saved = { ...payload.event, revision: 1 };
+    return r.fulfill({ json: saved });
+  });
+  await page.goto("/tastings/new?mode=identify");
+  await page.locator(".tasting-coffee-editor summary").first().click();
+  await page
+    .getByLabel("Full processing description", { exact: false })
+    .first()
+    .fill("Anaerobic washed, 48 hours\nRaised-bed drying");
+  await page
+    .getByLabel("Participant instructions", { exact: true })
+    .fill("Taste slowly.\nSubmit after all samples.");
+  await page
+    .locator("summary")
+    .filter({ hasText: "Presentation & reveals" })
+    .click();
+  await page
+    .getByLabel("Waiting & tasting message", { exact: false })
+    .fill("Welcome.\nDiscuss aromas while everyone finishes.");
+  await page
+    .getByRole("button", { name: "Preview phone", exact: true })
+    .click();
+  const phone = page.frameLocator(".tasting-phone-frame");
+  await expect(phone.getByText(/Anaerobic washed/)).toHaveCount(0);
+  await expect(phone.locator(".tasting-instructions")).toContainText(
+    "Submit after all samples.",
+  );
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Save tasting", exact: true }).click();
+  await expect(page).toHaveURL("/");
+  expect(saved!.config.coffees[0].processingDescription).toBe(
+    "Anaerobic washed, 48 hours\nRaised-bed drying",
+  );
+  expect(saved!.config.coffees[0].process).toBe("washed");
+  expect(saved!.config.presentation!.intro).toContain("Discuss aromas");
+  await page.goto(`/tastings/${saved!.id}/edit`);
+  await page.locator(".tasting-coffee-editor summary").first().click();
+  await expect(
+    page.getByLabel("Full processing description", { exact: false }).first(),
+  ).toHaveValue("Anaerobic washed, 48 hours\nRaised-bed drying");
+});
+
+test("phone instructions persist during registration, tasting and submission waiting", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await identity(page, "player", false);
+  const current = state("identify");
+  current.config.instructions =
+    "Sip slowly.\nRinse your spoon.\nSubmit once you finish.";
+  current.status = "draft";
+  await page.route("**/rest/v1/rpc/quiz_api", (r) => {
+    const { action } = r.request().postDataJSON();
+    return r.fulfill({
+      json:
+        action === "tasting_info"
+          ? {
+              title: current.title,
+              instructions: current.config.instructions,
+              status: current.status,
+              eventTheme: "halloween",
+            }
+          : current,
+    });
+  });
+  await page.goto("/join?code=T12345");
+  await expect(page.locator(".tasting-instructions")).toHaveCSS(
+    "white-space",
+    "pre-wrap",
+  );
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Sam");
+  await page
+    .getByRole("textbox", { name: "Email", exact: true })
+    .fill("sam@example.test");
+  await page.getByRole("button", { name: "Join tasting", exact: true }).click();
+  await expect(
+    page.getByText(
+      "You’re registered. The organiser will open the tasting shortly.",
+    ),
+  ).toBeVisible();
+  for (const status of ["open", "closed"] as const) {
+    current.status = status;
+    current.entry!.submittedAt = new Date().toISOString();
+    await page.reload();
+    await expect(
+      page.getByText("Submission received", { exact: true }),
+    ).toBeVisible();
+    await expect(page.locator(".tasting-instructions")).toHaveText(
+      current.config.instructions,
+    );
+  }
+  current.status = "revealed";
+  current.reveal = [
+    {
+      sampleId: current.config.samples[0].id,
+      coffee: {
+        ...current.hostConfig!.coffees[0],
+        processingDescription: "48-hour anaerobic washed",
+      },
+      country: "231",
+      continent: "Africa",
+      altitude: "higher",
+    },
+  ];
+  await page.reload();
+  await expect(
+    page.getByText("48-hour anaerobic washed", { exact: true }),
+  ).toBeVisible();
+});
+
+test("projector guidance follows Join, Progress and waiting states with a phone-instruction fallback", async ({
+  page,
+}) => {
+  const current = state("identify");
+  current.config.eventTheme = "halloween";
+  current.config.instructions = "Sip slowly.\nWait until everyone finishes.";
+  current.config.presentation = {
+    intro: "",
+    showJoin: true,
+    showProgress: true,
+    showCoffees: true,
+    showFavourites: true,
+    showStandings: true,
+  };
+  await page.addInitScript(
+    (s) => localStorage.setItem("slurpsup-display", JSON.stringify(s)),
+    auth(player),
+  );
+  await page.route("**/rest/v1/rpc/quiz_api", (r) =>
+    r.fulfill({ json: current }),
+  );
+  for (const [status, section] of [
+    ["draft", "join"],
+    ["open", "progress"],
+    ["closed", "progress"],
+  ] as const) {
+    current.status = status;
+    current.presentationSection = section;
+    await page.goto(
+      `/tastings/${current.id}/display?token=${crypto.randomUUID()}`,
+    );
+    await expect(page.locator(".tasting-stage-guidance")).toHaveText(
+      current.config.instructions,
+    );
+    await expect(page.locator(".tasting-stage-guidance")).toHaveCSS(
+      "white-space",
+      "pre-wrap",
+    );
+    expect(
+      await page
+        .locator(".tasting-stage")
+        .evaluate((node) => node.scrollHeight <= node.clientHeight + 2),
+    ).toBe(true);
+  }
+  current.config.presentation.intro =
+    "Discuss aromas.\nResults will follow shortly.";
+  await page.reload();
+  await expect(page.locator(".tasting-stage-guidance")).toHaveText(
+    current.config.presentation.intro,
+  );
+  await page.screenshot({ path: "test-results/tasting-waiting-guidance.png" });
+});
+
 test("mobile matching keeps private notes, warns on repeats, and sends one scoring-only submission", async ({
   page,
 }) => {

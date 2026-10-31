@@ -42,20 +42,23 @@ def caller(user, action, payload):
 def call(user, action, payload):
     return json.loads(sql(caller(user, action, payload)))
 
-def burst(label, action, payload):
-    barrier = threading.Barrier(60)
-    def run(user):
+def burst(label, action, payload, alongside=()):
+    jobs = [(user, action, payload(user)) for user in players] + list(alongside)
+    barrier = threading.Barrier(len(jobs))
+    def run(job):
         barrier.wait(timeout=10)
         started = time.perf_counter()
-        value = call(user, action, payload(user))
+        value = call(*job)
         return value, (time.perf_counter() - started) * 1000
     started = time.perf_counter()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=60) as pool:
-        values = list(pool.map(run, players))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        values = list(pool.map(run, jobs))
     elapsed = time.perf_counter() - started
-    timings = sorted(v[1] for v in values)
+    timings = sorted(v[1] for v in values[:60])
     print(f"{label}: 60/60 passed; batch {elapsed:.2f}s; p95 {timings[56]:.0f}ms (includes Docker/psql startup)", flush=True)
-    return [v[0] for v in values]
+    if alongside:
+        print(f"  Plus {len(alongside)} overlapping status polls/presenter actions passed", flush=True)
+    return [v[0] for v in values[:60]]
 
 coffees = []
 samples = []
@@ -89,12 +92,17 @@ run = call(host, "tasting_setup_host", {"id": event})["id"]
 assert call(host, "tasting_state", {"id": run})["config"]["presentation"]["partnerLogos"][0]["name"] == "Sample Coffee"
 burst("Tasting joins", "tasting_join", lambda p: dict(id=run, name=f"Person {players.index(p)+1}", email=f"p{players.index(p)}@example.invalid"))
 call(host, "tasting_action", {"id": run, "command": "start"})
+pulses = burst("Active tasting status pings", "tasting_pulse", lambda _: dict(id=run))
+assert all(p["status"] == "open" for p in pulses)
 answers = [dict(sampleId=s["id"], responses=dict(process="washed", fermentation="traditional", country="231", continent="Africa", altitude="higher", decaf="no")) for s in samples]
-burst("Twenty-coffee submissions", "tasting_submit", lambda _: dict(id=run, answers=answers))
+overlapping = [(p, "tasting_pulse", dict(id=run)) for p in players[:8]]
+overlapping += [(host, "tasting_present", dict(id=run, section="progress", page=0, step=0)) for _ in range(4)]
+burst("Twenty-coffee submissions", "tasting_submit", lambda _: dict(id=run, answers=answers), alongside=overlapping)
 receipts = burst("Duplicate form receipts", "tasting_submit", lambda _: dict(id=run, answers=[]))
 assert all(r.get("duplicate") is True for r in receipts)
 state = call(host, "tasting_state", {"id": run})
 assert state["submittedCount"] == 60
+assert state["presentationSection"] == "progress"
 assert len(state["standings"]) == 60 and all(p["score"] == 120 for p in state["standings"])
 call(host, "tasting_action", {"id": run, "command": "close"})
 call(host, "tasting_action", {"id": run, "command": "reveal"})

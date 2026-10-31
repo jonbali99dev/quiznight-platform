@@ -140,8 +140,12 @@ export function TastingStage({
         ) : (
           <div className="tasting-display-lobby">
             <div>
-              {section === "join" && state.config.presentation?.intro && (
-                <p>{state.config.presentation.intro}</p>
+              {(state.config.presentation?.intro ||
+                state.config.instructions) && (
+                <p className="tasting-stage-guidance">
+                  {state.config.presentation?.intro ||
+                    state.config.instructions}
+                </p>
               )}
               <h2>
                 {section === "progress"

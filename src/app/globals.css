@@ -4244,6 +4244,16 @@ input:disabled {
 .tasting-display-lobby p {
   margin: 1cqw 0;
 }
+.tasting-display-lobby > div {
+  min-width: 0;
+  max-width: 66cqw;
+}
+.tasting-display-lobby .tasting-stage-guidance {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 1.5cqw;
+  line-height: 1.4;
+}
 .tasting-display-lobby svg {
   width: 22cqw;
   height: 22cqw;

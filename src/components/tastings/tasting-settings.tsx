@@ -173,9 +173,15 @@ export function TastingSettings({
             <textarea
               rows={2}
               maxLength={3000}
+              aria-label="Participant instructions"
               value={config.instructions}
               onChange={(e) => patch({ instructions: e.target.value })}
             />
+            <small>
+              Instructions and tasting suggestions shown on phones at
+              registration, while tasting and while waiting for results. Line
+              breaks are preserved.
+            </small>
           </label>
         </section>
         <QuestionBlocksEditor
@@ -339,21 +345,27 @@ export function TastingSettings({
                         }
                       />
                     </label>
-                    {config.mode === "match" && (
-                      <label className="attribute-row">
-                        Full processing description
-                        <input
-                          value={c.processingDescription || ""}
-                          maxLength={400}
-                          placeholder="Optional — replaces processing labels in the reference"
-                          onChange={(e) =>
-                            changeCoffee(c.id, {
-                              processingDescription: e.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                    )}
+                    <label className="attribute-row">
+                      Full processing description
+                      <textarea
+                        rows={2}
+                        aria-label="Full processing description"
+                        value={c.processingDescription || ""}
+                        maxLength={400}
+                        placeholder="e.g. Anaerobic washed; 48-hour fermentation, then raised-bed drying"
+                        onChange={(e) =>
+                          changeCoffee(c.id, {
+                            processingDescription: e.target.value,
+                          })
+                        }
+                      />
+                      <small>
+                        Descriptive coffee information. The Processing and
+                        Fermentation choices below still define the answer key.
+                        Identification participants see this only after results
+                        are revealed.
+                      </small>
+                    </label>
                     <label className="attribute-row">
                       Processing
                       <select
@@ -1039,8 +1051,9 @@ export function TastingSettings({
             />
           </label>
           <label>
-            Intro text
+            Waiting & tasting message
             <textarea
+              aria-label="Waiting & tasting message"
               rows={3}
               maxLength={2000}
               value={presentation.intro}
@@ -1050,6 +1063,11 @@ export function TastingSettings({
                 })
               }
             />
+            <small>
+              Shown on the projector's Join and Progress screens, including
+              while submissions are open or results are pending. Leave blank to
+              use the participant instructions.
+            </small>
           </label>
           {(
             [
