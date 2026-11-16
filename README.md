@@ -194,3 +194,7 @@ published (or a quiz is finished), Create results link stores an aggregate snaps
 for public reading. Names are anonymised unless explicitly included. Emails, private
 notes, UUID identities and individual answer sheets are excluded. Revoke link removes
 access; publishing again creates a new link. Public viewers don’t need an account.
+
+## Cloud handoff
+
+Start with [the cloud overview](docs/handoffs/studio-overview.md) for architecture, access requirements and current continuity notes.
