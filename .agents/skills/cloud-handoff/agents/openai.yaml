@@ -1,0 +1,4 @@
+interface:
+  display_name: "Cloud Handoff"
+  short_description: "Navigate projects and maintain accurate handoffs"
+  default_prompt: "Use $cloud-handoff to resume the correct project and update its verified handoff."

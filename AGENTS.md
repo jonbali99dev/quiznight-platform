@@ -65,3 +65,9 @@ does not need a feature-sized process.
   the batch is stable. Repeat passing checks only after relevant edits or new evidence.
 - Give brief updates on findings and decisions. Do not narrate every tool call or
   repeatedly ask permission for work already authorized.
+
+## Shared skills and documentation continuity
+
+Use `.agents/skills/cloud-handoff/SKILL.md` for project selection and PR/release handoffs. For UI work read `DESIGN.md`, `minimal-product-design` and `web-interface-review`; preserve established branding and components. Use installed React/composition and Supabase/Postgres skills only for relevant tasks. Existing maintenance rules and user requirements govern conflicts. Next.js version-matched docs remain authoritative; do not reinstall the retired next-best-practices skill.
+
+Each PR states documentation impact. Update the repo-local handoff with meaningful workflow/architecture/access changes, and update `jonbali99dev/cloud-handbook` when its overview or backlog changes. Otherwise record a no-impact reason. Pending PR work must not be called live; link app and handbook revisions, and report any pending cross-repository sync. This instruction and the PR template are not a CI enforcement mechanism.

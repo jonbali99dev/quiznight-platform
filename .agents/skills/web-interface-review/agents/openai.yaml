@@ -1,0 +1,4 @@
+interface:
+  display_name: "Web Interface Review"
+  short_description: "Review accessibility and web interface behavior"
+  default_prompt: "Use $web-interface-review to audit the changed interface for actionable issues."

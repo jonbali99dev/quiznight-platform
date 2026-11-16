@@ -29,3 +29,7 @@ Checks: npm run typecheck, npm test, npm run build, npm run test:browser; databa
 
 This audit changed documentation only in Studio. Verification is link/path review and git diff --check, not a new app release or live-flow test.
 
+
+## Shared skill setup
+
+Repository-scoped skills and a documentation-impact PR template are installed under .agents/skills and .github/PULL_REQUEST_TEMPLATE.md. Read AGENTS.md for task routing; UI projects also record DESIGN.md. Reviewed source/version/file hashes are in .agents/skills-lock.json; the canonical pack and safe installer live in jonbali99dev/cloud-handbook. These are task instructions, not a new runtime dependency or automatic handbook synchronization service.

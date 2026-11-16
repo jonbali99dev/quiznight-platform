@@ -1,0 +1,4 @@
+interface:
+  display_name: "Minimal Product Design"
+  short_description: "Design clear, cohesive and restrained interfaces"
+  default_prompt: "Use $minimal-product-design to refine this interface using Jon’s design preferences."
