@@ -4,7 +4,7 @@
     "cloud-handoff": {
       "source": "jonbali99dev/cloud-handbook",
       "files": {
-        "SKILL.md": "ab4703e7913bef04dc0a5a5568f91b6e9fa08642944f74d803aeace34f956d07",
+        "SKILL.md": "b83b1d34ae5a260cd101288711ad415aa712e496763a3c6b61e8bb2dc2f83f9d",
         "agents/openai.yaml": "2d108fd27bed9e18bcd3e0ff354b1200abad69b4c6fabe0719a91c7342e2415f"
       }
     },
@@ -185,5 +185,5 @@
     }
   },
   "profile": "studio",
-  "manifestHash": "01a23931a120c5f034286d32a60962ee6b1abd6b15fc0d1afa4d449faf0ba786"
+  "manifestHash": "bc625309dcc6c5c519aaeb184d1ea295efb74ea40eb1b31c60d5af4344e9ba07"
 }
